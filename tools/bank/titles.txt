@@ -1,0 +1,200 @@
+Thay chữ số|15
+Xúc xắc|15
+Lịch khám bệnh|16
+Tính chẵn lẻ|17
+Nhắn tin|17
+Số tam giác|18
+Những con chuột|19
+Tom và Jerry|20
+Tổng các chữ số|21
+Tìm ước|21
+Ai sút phạt tốt hơn|22
+Đếm các cặp số|24
+Tìm số thứ N|24
+Trò chơi với các con số|25
+Đếm bội số|26
+Căn phòng kỳ diệu|26
+Tháp may mắn|27
+Số bước đi của Rùa|28
+Đi bộ|29
+Robot di chuyển|30
+Số hoàn hảo thứ k|31
+Nhặt sỏi|32
+Thạch Sanh đánh yêu tinh|33
+Những con gấu|34
+Sao chép ảnh|35
+Tưới vườn|37
+Bóng ma thuật|38
+Tìm cách tiêu tiền|39
+Làm tròn số|40
+Xếp hàng uống nước|41
+Đồng hồ báo thức|43
+Tiêu diệt yêu tinh|44
+Bội số của 13|45
+Dãy số|45
+Trình duyệt web|46
+Đi xe bus|47
+Phân tích số|48
+Số nhà|49
+Hình vuông|50
+Alibaba lấy vàng|50
+Bát Giới mua sữa|51
+Tính tổng dãy số|52
+Ông già Noel chia kẹo|53
+Đong nước|54
+Bé Bi và những chiếc bút chì|55
+Giá sách|56
+Bắt tay|57
+Bộ ba số nguyên tố|57
+Tổng dịch trái|58
+Số chính phương|59
+Đếm số|59
+Trò chơi đặt đĩa|60
+Bài thi|61
+Số tam giác|62
+Cấp số cộng|63
+Số đọc ngược|64
+Số phong phú|65
+Điểm nằm trong tam giác|65
+Nhầm chữ số|66
+Số đối xứng|67
+Giải phương trình|67
+Uống cô ca|68
+Xếp tháp|69
+Đi taxi|69
+Tính diện tích|70
+Viết số trang|71
+Tìm giá trị|71
+Đồng hồ báo thức|72
+Mua nước|72
+Cắt xúc xích|73
+Chia nhóm|74
+Lấy tiền|75
+Chia kẹo|75
+Số có các chữ số phân biệt|76
+Đãng trí|77
+Xếp đẳng thức bằng que diêm|78
+Thay đổi âm lượng|79
+Cây đũa thần của Harry Potter|80
+Giảm về 0|81
+Tổ chiến đấu mũi nhọn|82
+Hecquyn đánh rồng|83
+Số lượng ước số chung|85
+Mua kem nhận quà|86
+Bánh mì kẹp|87
+Trò chơi ăn kẹo|88
+Đọc sách|90
+Kiến di chuyển|91
+Chơi game|92
+Mua bưởi|94
+Chia|95
+Tìm số|96
+Tổng ước|96
+Tạo số|97
+Tìm số nhỏ nhất|98
+Phân tích thừa số nguyên tố|98
+Thừa số nguyên tố thứ K|99
+Số Smith|100
+Số Sphenic|100
+Thừa số lớn nhất|101
+Tổng các số nguyên tố đối xứng|102
+Tính tổng|103
+Tính tổng các số nguyên lẻ|103
+Phần tử lớn nhất|104
+Phần tử lớn thứ nhì|104
+Tìm giá trị dương lớn nhất|105
+Các hình chữ nhật có cùng chu vi|105
+Đếm bội số|106
+Tuổi cha và tuổi con|106
+Trâu và cỏ|107
+Giải phương trình|108
+Các số có tổng chữ số bằng nhau|109
+Kiểm tra số Fibonacci|109
+Xếp kim tự tháp|110
+Mua rau rẻ nhất|111
+Biến đổi số|112
+Đong gạo|112
+Những viên đá cuội|113
+Dãy nam châm|114
+Đồ uống|115
+Hình phạt|116
+Ước chuỗi|117
+Chuỗi k-string|117
+Chuỗi dịch vòng|118
+Chuỗi con|119
+Chuỗi con đối xứng|120
+Chuỗi Fibonacci|120
+Toán tử|121
+Mật khẩu|122
+Trò chơi Đá - Giấy - Kéo|123
+Tìm số tối thiểu|125
+Chuỗi tốt|126
+Bàn phím hỏng|127
+Ký tự duy nhất đầu tiên|128
+Di chuyển robot|129
+Số Ebne|131
+Xóa các chữ số 0|132
+Biến đổi chuỗi|133
+Số đẹp|135
+Các từ quá dài|135
+Thao tác chuỗi|136
+Đếm chữ số|137
+Tích của tổng trái và tổng phải|138
+Phần tử nhỏ thứ k trong dãy|139
+Đếm cặp số|140
+Đếm hình vuông|141
+Sôcôla|142
+Tổng chẵn|143
+Nhảy vòng tròn|144
+Đếm số lần xuất hiện chữ số|145
+Sắp xếp mảng nhị phân|146
+Tổng nhỏ nhất của các tích|147
+Tổng độ lệch lớn nhất|148
+Sắp xếp mảng 0-1-2|148
+Những ngôi nhà có ánh nắng|149
+Bộ 3 có thứ tự|150
+Tách dãy chẵn lẻ|151
+Vị trí cân bằng|152
+Sức mạnh|153
+Xây dựng tháp|154
+Độ lệch trong dãy|155
+Cặp số có tổng bằng 0|155
+Người hâm mộ|156
+Thống kê chữ cái|157
+Thống kê phần tử mảng|158
+Dãy con liên tiếp các số âm có tổng nhỏ nhất|158
+Phần tử lãnh đạo|159
+Dãy trật tự luân phiên|160
+Độ lệch nhỏ nhất|161
+Dãy con tăng liền kề dài nhất và có tổng nguyên tố lớn nhất|162
+Số điểm đỗ tối thiểu|163
+Chơi game|164
+Độ lệch tối đa|165
+Dãy con có giá trị trung bình lớn nhất|166
+Chọn đội chơi|167
+Bộ ba có tích lớn nhất|168
+Bí kíp luyện rồng|169
+Đội cờ|170
+Tần số|171
+Đoạn con có giá trị nhỏ nhất|172
+Phủ đoạn thẳng|172
+Truy vấn tổng|173
+Chụp ảnh|174
+Vòng tròn bạn bè|176
+Những con bò băng qua đường|177
+Phần tử tốt|178
+Thành phố đẹp|179
+Lớp học múa|180
+Đổi sách|180
+Khoảng cách xa nhất|182
+Hình vuông lớn nhất|183
+Đường hầm|185
+Tin nhắn|186
+Biến đổi dãy|188
+Hoán đổi vị trí|189
+Chia dãy|190
+Ngày xấu|192
+Cân bằng giá|193
+Thu gọn mảng|195
+Thi vấn đáp|196
+Sắp xếp vòng số|198

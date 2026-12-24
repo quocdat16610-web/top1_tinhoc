@@ -1,0 +1,408 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+
+import 'bank.dart';
+import 'focus.dart';
+import 'judge.dart';
+import 'lessons.dart';
+import 'native.dart';
+import 'planner.dart';
+import 'store.dart';
+import 'sync.dart';
+import 'time.dart';
+
+enum BlockState { todo, doing, done, missed }
+
+/// Trạng thái chung và các thao tác nghiệp vụ của ứng dụng.
+class App extends ChangeNotifier {
+  App({required this.store, required this.bank, SyncService? sync, Native? native, Sandbox? sandbox, DateTime Function()? clock})
+    : native = native ?? Native(),
+      clock = clock ?? DateTime.now {
+    this.sync = sync ?? SyncService(store, isHost: !Platform.isAndroid);
+    this.sandbox = sandbox ?? (Platform.isWindows ? WindowsSandbox(() => local['gpp'] as String? ?? '') : (Platform.isLinux ? LinuxSandbox() : NoSandbox()));
+    store.addListener(_onStore);
+    this.sync.addListener(notifyListeners);
+  }
+
+  final Store store;
+  final Bank bank;
+  final Native native;
+  final DateTime Function() clock;
+  late final SyncService sync;
+  late final Sandbox sandbox;
+  final calls = CallGate();
+  Timer? _tick;
+  final _subs = <StreamSubscription<Object?>>[];
+  final _waiting = <String, (Completer<JudgeResult>, void Function(int, int)?)>{};
+
+  /// Thông báo ngắn để giao diện hiển thị.
+  final notice = ValueNotifier<String?>(null);
+  final camera = ValueNotifier<CameraView>(const CameraView(false, '', 0));
+
+  DateTime get now => clock();
+  Rec get settings => store.get('settings', 'main') ?? const {};
+  Rec get local => store.get('local', 'main') ?? const {};
+  void set(Rec v) => store.patch('settings', 'main', v);
+  void setLocal(Rec v) => store.patch('local', 'main', v);
+
+  Future<void> init() async {
+    _subs.add(native.events.listen(_onNative));
+    _subs.add(sync.messages.listen(_onMessage));
+    await sync.start();
+    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _pushFocus());
+    _pushFocus();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    sync.removeListener(notifyListeners);
+    sync.stop();
+    store.removeListener(_onStore);
+    store.flush();
+    super.dispose();
+  }
+
+  void _onStore() {
+    _cache = null;
+    _pushFocus();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- Thiết lập và lịch
+
+  bool get ready => settings['start'] is String;
+  DateTime get startDay => parseDay(settings['start'] as String);
+  int get days => settings['days'] as int? ?? 13;
+  List<MapEntry<String, Rec>> get busyRecords => [...store.all('class'), ...store.all('off')]..sort((a, b) => '${a.value['date']}${a.value['from']}'.compareTo('${b.value['date']}${b.value['from']}'));
+
+  static Span spanOf(Rec r) {
+    final d = parseDay(r['date'] as String), a = minutesOf(r['from'] as String), b = minutesOf(r['to'] as String);
+    return Span(at(d, a), at(d, b <= a ? b + 1440 : b), r['name'] as String? ?? 'Bận');
+  }
+
+  int freeMinutes(int i) {
+    final m = settings['freeBy'] as Map? ?? const {};
+    return m[dayKey(addDays(startDay, i))] as int? ?? settings['free'] as int? ?? 240;
+  }
+
+  PlanInput get input => PlanInput(
+    startDay: startDay,
+    days: days,
+    wake: minutesOf(settings['wake'] as String? ?? '06:00'),
+    sleep: minutesOf(settings['sleep'] as String? ?? '23:00'),
+    freeMinutes: freeMinutes,
+    busy: [for (final e in busyRecords) spanOf(e.value)],
+    breakEvery: settings['breakEvery'] as int? ?? 45,
+    breakLen: settings['breakLen'] as int? ?? 8,
+    buffer: settings['buffer'] as int? ?? 10,
+  );
+
+  List<Block>? _cache;
+  List<Block> get blocks => _cache ??= [for (final e in store.all('block')) Block.from(e.key, e.value)]..sort((a, b) => a.start.compareTo(b.start));
+
+  /// Ngày học chứa một thời điểm (học sau nửa đêm vẫn tính cho ngày trước).
+  DateTime studyDay(DateTime t) {
+    final w = minutesOf(settings['wake'] as String? ?? '06:00');
+    return dayOf(t.subtract(Duration(minutes: w > 0 ? w - 1 : 0)));
+  }
+
+  List<Block> blocksOn(DateTime day) => [for (final b in blocks) if (studyDay(b.start) == dayOf(day)) b];
+
+  List<Task> remainingTasks() {
+    final out = <Task>[];
+    final today = studyDay(now);
+    for (var i = 0; i < days; i++) {
+      final d = addDays(startDay, i);
+      if (!d.isBefore(today) && guitarMinutes(d) < guitarGoal) out.add(Task('guitar', dayKey(d), 'Luyện guitar', guitarGoal, day: i));
+    }
+    for (final l in lessons) {
+      final p = store.get('lesson', l.id);
+      if (p?['read'] != true) out.add(Task('lesson', l.id, l.title, settings['lessonMin'] as int? ?? 25));
+      if (p?['quiz'] != true) out.add(Task('quiz', l.id, 'Quiz: ${l.title}', settings['quizMin'] as int? ?? 8));
+    }
+    for (final p in bank.all) {
+      if (!problemDone(p.id)) out.add(Task('problem', p.id, p.label, p.minutes, diff: p.diff));
+    }
+    return out;
+  }
+
+  static const guitarGoal = 15;
+
+  /// Tạo đề xuất; chưa ghi gì vào lịch cho tới khi người dùng xác nhận bằng [applyPlan].
+  Plan propose() {
+    final n = now;
+    return makePlan(input, remainingTasks(), from: DateTime(n.year, n.month, n.day, n.hour, (n.minute ~/ 5 + 1) * 5), id: newId);
+  }
+
+  /// Thay các khung chưa xong bằng đề xuất đã được người dùng đồng ý. Khung đã xong được giữ lại.
+  void applyPlan(Plan p) {
+    for (final b in [...blocks]) {
+      if (b.kind == 'break' ? b.end.isAfter(now) : !isDone(b)) store.delete('block', b.id);
+    }
+    for (final b in p.blocks) {
+      store.put('block', b.id, b.toJson());
+    }
+    set({'planAt': now.millisecondsSinceEpoch});
+  }
+
+  bool isDone(Block b) => switch (b.kind) {
+    'problem' => problemDone(b.ref),
+    'lesson' => store.get('lesson', b.ref)?['read'] == true,
+    'quiz' => store.get('lesson', b.ref)?['quiz'] == true,
+    'guitar' => guitarMinutes(parseDay(b.ref)) >= guitarGoal,
+    _ => !b.end.isAfter(now),
+  };
+  BlockState stateOf(Block b) {
+    if (isDone(b)) return BlockState.done;
+    if (!b.end.isAfter(now)) return BlockState.missed;
+    if (!b.start.isAfter(now) || (b.kind == 'problem' && progress(b.ref)['tries'] != null)) return BlockState.doing;
+    return BlockState.todo;
+  }
+
+  List<Block> get lateBlocks => [for (final b in blocks) if (b.kind != 'break' && stateOf(b) == BlockState.missed) b];
+
+  /// Khung giờ sắp tới bị vướng lịch học thêm/giờ ngủ sau khi người dùng đổi lịch.
+  List<(Block, String)> get conflicts {
+    if (!ready) return const [];
+    final i = input;
+    return [
+      for (final b in blocks)
+        if (b.end.isAfter(now) && b.kind != 'break')
+          if (i.conflict(b.span) case final String why) (b, why),
+    ];
+  }
+
+  /// Kiểm tra trước khi người dùng tự dời một khung.
+  String? moveProblem(Block b, DateTime start, int minutes) {
+    final s = Span(start, start.add(Duration(minutes: minutes)));
+    final c = input.conflict(s);
+    if (c != null) return c;
+    for (final o in blocks) {
+      if (o.id != b.id && o.kind != 'break' && o.span.overlaps(s)) return 'Trùng với "${o.title}" (${hm(o.start)}–${hm(o.end)})';
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- Tiến độ
+
+  Rec progress(String id) => store.get('progress', id) ?? const {};
+  bool passed(String id) => progress(id)['ac'] == true;
+  bool understood(String id) => progress(id)['quiz'] == true;
+
+  /// "Tự đánh dấu" là do người dùng khai, luôn hiển thị tách khỏi "Mã chạy đúng".
+  bool problemDone(String id) => passed(id) || progress(id)['self'] == true;
+  int guitarMinutes(DateTime d) {
+    final k = dayKey(d);
+    return store.all('guitar').where((e) => e.value['date'] == k).fold<int>(0, (s, e) => s + (e.value['sec'] as int? ?? 0)) ~/ 60;
+  }
+
+  // ---------------------------------------------------------------- Chấm bài
+
+  bool get canJudgeHere => sandbox is! NoSandbox;
+
+  Future<JudgeResult> judgeProblem(Problem p, String source, {void Function(int, int)? progress}) async {
+    final tl = p.timeLimit ?? 2000, ml = p.memLimit ?? 256;
+    final JudgeResult r;
+    if (canJudgeHere) {
+      final tests = await bank.tests(p);
+      r = await judge(sandbox, source, tests, (t, o) => bank.accepts(p, t, o), tlMs: tl, mlMb: ml, progress: progress);
+    } else {
+      r = await _remoteJudge(p, source, tl, ml, progress);
+    }
+    final old = this.progress(p.id);
+    store.put('progress', p.id, {
+      ...old,
+      'tries': (old['tries'] as int? ?? 0) + (r.verdict == Verdict.unavailable || r.verdict == Verdict.noData ? 0 : 1),
+      'last': r.verdict.name,
+      'lastAt': now.millisecondsSinceEpoch,
+      if (r.verdict == Verdict.ac) ...{'ac': true, 'acAt': old['acAt'] ?? now.millisecondsSinceEpoch, 'acTests': r.total},
+    });
+    return r;
+  }
+
+  Future<JudgeResult> _remoteJudge(Problem p, String source, int tl, int ml, void Function(int, int)? pr) async {
+    if (!sync.connected) return JudgeResult(Verdict.unavailable, message: 'Chưa kết nối với máy tính. ${await sandbox.problem()}');
+    final id = newId(), c = Completer<JudgeResult>();
+    _waiting[id] = (c, pr);
+    sync.send({'t': 'judge', 'id': id, 'p': p.id, 'src': source, 'tl': tl, 'ml': ml, 'tests': [for (final t in p.customTests) t.toJson()]});
+    return c.future.timeout(const Duration(minutes: 5), onTimeout: () => JudgeResult(Verdict.unavailable, message: 'Máy tính không trả lời.')).whenComplete(() => _waiting.remove(id));
+  }
+
+  Future<void> _serveJudge(Map m) async {
+    JudgeResult r;
+    if (local['serveJudge'] != true) {
+      r = JudgeResult(Verdict.unavailable, message: 'Máy tính chưa bật "Chấm bài giúp điện thoại đã ghép nối" (Cài đặt → Ghép nối).');
+    } else if (!canJudgeHere) {
+      r = JudgeResult(Verdict.unavailable, message: 'Thiết bị kia không chấm được bài.');
+    } else {
+      try {
+        final id = '${m['p']}', p = bank.find(id);
+        final own = p == null || p.custom ? <TestCase>[] : (await bank.tests(p)).where((t) => !t.custom).toList();
+        final tests = [...own, for (final t in m['tests'] as List) TestCase.from(t as Map)];
+        var last = 0;
+        r = await judge(sandbox, m['src'] as String, tests, (t, o) => p == null ? false : bank.accepts(p, t, o), tlMs: (m['tl'] as int).clamp(100, 20000), mlMb: (m['ml'] as int).clamp(16, 1024), progress: (a, b) {
+          final t = DateTime.now().millisecondsSinceEpoch;
+          if (t - last > 300) sync.send({'t': 'judgeProgress', 'id': m['id'], 'a': a, 'b': b});
+          if (t - last > 300) last = t;
+        });
+      } catch (e) {
+        r = JudgeResult(Verdict.unavailable, message: 'Lỗi khi chấm: $e');
+      }
+    }
+    sync.send({'t': 'judgeResult', 'id': m['id'], 'r': r.toJson()});
+  }
+
+  void _onMessage(Map m) {
+    switch (m['t']) {
+      case 'call':
+        calls.remote('${m['state']}');
+        _pushFocus();
+        notifyListeners();
+      case 'connected':
+        if (_callState != 'idle') sync.send({'t': 'call', 'state': calls.localActive ? 'ringing' : 'idle'});
+      case 'disconnected':
+        calls.lost(now);
+        for (final w in [..._waiting.values]) {
+          if (!w.$1.isCompleted) w.$1.complete(JudgeResult(Verdict.unavailable, message: 'Mất kết nối với máy tính khi đang chấm.'));
+        }
+      case 'judge':
+        _serveJudge(m);
+      case 'judgeProgress':
+        _waiting['${m['id']}']?.$2?.call(m['a'] as int, m['b'] as int);
+      case 'judgeResult':
+        final w = _waiting['${m['id']}'];
+        if (w != null && !w.$1.isCompleted) w.$1.complete(JudgeResult.from(m['r'] as Map));
+    }
+  }
+
+  // ---------------------------------------------------------------- Chế độ tập trung
+
+  String _callState = 'idle';
+  String? lockWarning;
+  bool get focusOn => settings['focus'] == true;
+  List<String> blockedApps([String? os]) => [for (final x in (store.get('focus', os ?? Platform.operatingSystem)?['apps'] as List? ?? const [])) '$x'];
+
+  DateTime nextSleep(DateTime t) {
+    final i = input, d = studyDay(t);
+    return at(d, i.sleep <= i.wake ? i.sleep + 1440 : i.sleep);
+  }
+
+  List<Deadline> get _deadlines {
+    if (!ready || !focusOn) return const [];
+    final x = store.get('focus', 'exit')?['until'] as int?;
+    return deadlines(
+      blocks: blocks,
+      done: isDone,
+      now: now,
+      graceMinutes: settings['grace'] as int? ?? 10,
+      maxHours: settings['maxLock'] as int? ?? 3,
+      nextSleep: nextSleep,
+      exitedUntil: x == null ? null : DateTime.fromMillisecondsSinceEpoch(x),
+    );
+  }
+
+  Deadline? get lock => activeLock(_deadlines, now);
+  bool get suspendedByCall => calls.suspended(now);
+
+  String _lastPush = '';
+  void _pushFocus() {
+    if (!Native.supported) return;
+    final ds = _deadlines, apps = blockedApps();
+    final a = {
+      'on': focusOn && apps.isNotEmpty,
+      'apps': apps,
+      'suspended': suspendedByCall,
+      'deadlines': [for (final d in ds.take(80)) d.toJson()],
+    };
+    final s = '$a';
+    if (s == _lastPush) return;
+    _lastPush = s;
+    native.call<void>('focus', a).catchError((Object e) {
+      lockWarning = 'Không bật được chế độ khóa: $e';
+      notifyListeners();
+    });
+  }
+
+  /// Thoát khẩn cấp: tạm dừng khóa 60 phút trên cả hai máy.
+  void emergencyExit() => store.put('focus', 'exit', {'until': now.add(const Duration(minutes: 60)).millisecondsSinceEpoch});
+
+  void _onNative(Map e) {
+    switch (e['t']) {
+      case 'call':
+        _callState = '${e['state']}';
+        calls.local(_callState);
+        sync.send({'t': 'call', 'state': _callState});
+        _pushFocus();
+        notifyListeners();
+      case 'exit':
+        emergencyExit();
+      case 'blocked':
+        lockWarning = null;
+        notice.value = 'Đã khóa ${e['name'] ?? e['app']} cho tới khi xong: ${lock?.title ?? 'việc đang trễ'}';
+        notifyListeners();
+      case 'blockFailed':
+        lockWarning = 'KHÔNG khóa được ${e['name'] ?? e['app']}: ${e['why'] ?? 'hệ điều hành từ chối'}';
+        notifyListeners();
+      case 'face':
+        final st = '${e['state']}', c = (e['confidence'] as num?)?.toDouble() ?? 0;
+        _face(st, c);
+      case 'cameraError':
+        camera.value = const CameraView(false, '', 0);
+        notice.value = 'Đã tắt camera: ${e['message']}';
+    }
+  }
+
+  // ---------------------------------------------------------------- Camera (mặc định tắt)
+
+  DateTime? _awaySince;
+  Future<void> cameraOn() async {
+    final err = await native.call<String>('cameraStart').catchError((Object e) => '$e');
+    if (!Native.supported || err != null) {
+      notice.value = err == null ? 'Thiết bị này không hỗ trợ.' : 'Không bật được camera: $err';
+      return;
+    }
+    _awaySince = null;
+    camera.value = const CameraView(true, 'Đang khởi động…', 0);
+  }
+
+  Future<void> cameraOff() async {
+    camera.value = const CameraView(false, '', 0);
+    await native.call<void>('cameraStop').catchError((Object _) {});
+  }
+
+  void _face(String st, double conf) {
+    if (!camera.value.on) return;
+    final t = now;
+    if (st == 'face') {
+      _awaySince = null;
+      camera.value = CameraView(true, 'Thấy khuôn mặt hướng về camera', conf);
+      return;
+    }
+    _awaySince ??= t;
+    camera.value = const CameraView(true, 'Không thấy khuôn mặt (có thể bạn đang cúi viết, hoặc thiếu sáng)', 0);
+    // Chỉ nhắc nhẹ, không ảnh hưởng tới khóa ứng dụng hay tiến độ.
+    if (t.difference(_awaySince!).inSeconds >= (local['camRemind'] as int? ?? 120)) {
+      _awaySince = t;
+      notice.value = 'Nhắc nhẹ: bạn vẫn đang học chứ? (camera không chắc chắn, bỏ qua nếu bạn đang viết ra giấy)';
+    }
+  }
+}
+
+class CameraView {
+  const CameraView(this.on, this.text, this.confidence);
+  final bool on;
+  final String text;
+  final double confidence;
+}
+
+class AppScope extends InheritedNotifier<App> {
+  const AppScope({super.key, required App app, required super.child}) : super(notifier: app);
+  static App of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static App read(BuildContext c) => c.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+}
