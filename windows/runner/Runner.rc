@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "vn.top1tinhoc" "\0"
-            VALUE "FileDescription", "hoctap13" "\0"
+            VALUE "FileDescription", "Hoc Tap 13 Ngay" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "hoctap13" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 vn.top1tinhoc. All rights reserved." "\0"
             VALUE "OriginalFilename", "hoctap13.exe" "\0"
-            VALUE "ProductName", "hoctap13" "\0"
+            VALUE "ProductName", "Hoc Tap 13 Ngay" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

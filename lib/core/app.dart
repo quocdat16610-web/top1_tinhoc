@@ -265,7 +265,7 @@ class App extends ChangeNotifier {
         _pushFocus();
         notifyListeners();
       case 'connected':
-        if (_callState != 'idle') sync.send({'t': 'call', 'state': calls.localActive ? 'ringing' : 'idle'});
+        sync.send({'t': 'call', 'state': calls.localActive ? 'ringing' : 'idle'});
       case 'disconnected':
         calls.lost(now);
         for (final w in [..._waiting.values]) {

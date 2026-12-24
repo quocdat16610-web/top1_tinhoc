@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
+  "native_bridge.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -19,6 +20,15 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
+target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
+
+# C++/WinRT cần ngoại lệ nên phần camera là thư viện riêng, không dùng _HAS_EXCEPTIONS=0.
+add_library(camera_face STATIC "camera_face.cpp")
+target_compile_features(camera_face PRIVATE cxx_std_17)
+target_compile_options(camera_face PRIVATE /W3 /EHsc /utf-8 /bigobj)
+target_compile_definitions(camera_face PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(camera_face PUBLIC windowsapp.lib)
+target_link_libraries(${BINARY_NAME} PRIVATE camera_face)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")

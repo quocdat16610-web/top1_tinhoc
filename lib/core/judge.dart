@@ -124,7 +124,7 @@ class WindowsSandbox extends Sandbox {
 
   /// Đường dẫn g++ do người dùng chọn; rỗng thì tìm trong PATH.
   final String Function() gpp;
-  static String get helper => p.join(p.dirname(Platform.resolvedExecutable), 'cpp_sandbox.exe');
+  static String helper = p.join(p.dirname(Platform.resolvedExecutable), 'cpp_sandbox.exe');
   static bool _tested = false;
   @override
   String get name => 'máy tính Windows này';

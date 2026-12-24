@@ -25,6 +25,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  bridge_ = std::make_unique<NativeBridge>(flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +41,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  bridge_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -59,6 +61,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (result) {
       return *result;
     }
+  }
+
+  if (bridge_ && message == WM_TIMER && wparam == NativeBridge::kTimer) {
+    bridge_->Tick();
+    return 0;
+  }
+  if (bridge_ && message == NativeBridge::kCameraMessage) {
+    bridge_->OnCamera(wparam, lparam);
+    return 0;
   }
 
   switch (message) {

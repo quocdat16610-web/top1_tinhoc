@@ -10,6 +10,19 @@ concurrency:
 env:
   FLUTTER_VERSION: 3.50.4
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter SDK
+        run: |
+          git clone --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Đối chiếu đáp án với lời giải vét cạn
+        run: cd tools/bank && python3 brute.py
   android:
     runs-on: ubuntu-latest
     steps:
@@ -21,7 +34,24 @@ jobs:
           git clone --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      - name: Khóa ký riêng (nếu có)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.jks"
+            echo "HT13_KEYSTORE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
+          fi
       - run: flutter build apk --release
+        env:
+          HT13_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          HT13_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          HT13_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Kiểm tra APK
+        run: |
+          T=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "$T/aapt2" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -E "^package|sdkVersion|targetSdk|uses-permission"
+          "$T/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | head -3
       - uses: actions/upload-artifact@v4
         with:
           name: HocTap13Ngay-android
@@ -38,6 +68,50 @@ jobs:
           cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: Kèm thư viện Visual C++
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Select-Object -Last 1
+          foreach ($d in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item "$($crt.FullName)\$d" build\windows\x64\runner\Release }
+      - name: Thử tấn công hộp cát C++
+        shell: pwsh
+        run: |
+          $env:CPP_SANDBOX = "$PWD\build\windows\x64\runner\Release\cpp_sandbox.exe"
+          g++ --version
+          & $env:CPP_SANDBOX selftest
+          flutter test test/windows_sandbox_test.dart
+      - name: Mở thử ứng dụng
+        shell: pwsh
+        run: |
+          $p = Start-Process build\windows\x64\runner\Release\hoctap13.exe -PassThru
+          Start-Sleep 15
+          $p.Refresh()
+          if ($p.HasExited) { throw "Ứng dụng thoát với mã $($p.ExitCode)" }
+          "Tiêu đề cửa sổ: $($p.MainWindowTitle)"
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size)
+          $i.Save("$PWD\man_hinh.png")
+          Stop-Process $p
+      - name: Bộ cài
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp tools\windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HocTap13Ngay-caidat-windows
+          path: build/installer/HocTap13Ngay-CaiDat.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: man-hinh-windows
+          path: man_hinh.png
       - uses: actions/upload-artifact@v4
         with:
           name: HocTap13Ngay-windows

@@ -15,12 +15,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "vn.top1tinhoc.hoctap13"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdk = maxOf(26, flutter.minSdkVersion)
+        targetSdk = 36
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -29,11 +28,20 @@ android {
         versionName = flutter.versionName
     }
 
+    // Khóa ký riêng lấy từ biến môi trường; không có thì dùng khóa debug của máy build.
+    val storePath = System.getenv("HT13_KEYSTORE")
+    if (!storePath.isNullOrEmpty()) {
+        signingConfigs.create("own") {
+            storeFile = file(storePath)
+            storePassword = System.getenv("HT13_STORE_PASSWORD")
+            keyAlias = System.getenv("HT13_KEY_ALIAS")
+            keyPassword = System.getenv("HT13_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (storePath.isNullOrEmpty()) "debug" else "own")
         }
     }
 }
