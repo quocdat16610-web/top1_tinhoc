@@ -50,22 +50,22 @@ class _ProblemListState extends State<ProblemList> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(width: 220, child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Tìm tên hoặc số bài'), onChanged: (v) => setState(() => q = v.trim()))),
-              DropdownButton<int>(value: st, onChanged: (v) => setState(() => st = v!), items: const [
+              SizedBox(width: 230, child: DropdownButton<int>(isExpanded: true, value: st, onChanged: (v) => setState(() => st = v!), items: const [
                 DropdownMenuItem(value: 0, child: Text('Mọi trạng thái')),
                 DropdownMenuItem(value: 1, child: Text('Chưa làm')),
                 DropdownMenuItem(value: 2, child: Text('Đang làm')),
                 DropdownMenuItem(value: 3, child: Text('Mã chạy đúng')),
                 DropdownMenuItem(value: 4, child: Text('Đúng nhưng chưa trả lời câu hỏi')),
                 DropdownMenuItem(value: 5, child: Text('Cần xem lại đề')),
-              ]),
-              DropdownButton<int>(value: diff, onChanged: (v) => setState(() => diff = v!), items: [
+              ])),
+              SizedBox(width: 150, child: DropdownButton<int>(isExpanded: true, value: diff, onChanged: (v) => setState(() => diff = v!), items: [
                 const DropdownMenuItem(value: 0, child: Text('Mọi độ khó')),
                 for (final d in diffName.entries) DropdownMenuItem(value: d.key, child: Text(d.value)),
-              ]),
-              DropdownButton<String>(value: tags.contains(tag) ? tag : '', onChanged: (v) => setState(() => tag = v!), items: [
+              ])),
+              SizedBox(width: 190, child: DropdownButton<String>(isExpanded: true, value: tags.contains(tag) ? tag : '', onChanged: (v) => setState(() => tag = v!), items: [
                 const DropdownMenuItem(value: '', child: Text('Mọi chủ đề')),
                 for (final x in tags) DropdownMenuItem(value: x, child: Text(x)),
-              ]),
+              ])),
               Text('${l.length} bài'),
               TextButton.icon(onPressed: () => editProblem(context, null), icon: const Icon(Icons.add), label: const Text('Thêm bài')),
             ],

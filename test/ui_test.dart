@@ -46,7 +46,9 @@ Future<App> make(WidgetTester t, {DateTime? now, String Function(String)? out, M
 }
 
 final key = GlobalKey();
-Future<void> open(WidgetTester t, App app, Size s) async {
+Future<void> open(WidgetTester t, App app, Size s, {double scale = 1}) async {
+  t.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
   t.view.physicalSize = s;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -94,7 +96,6 @@ const phone = Size(400, 850), desk = Size(1280, 800);
 
 void main() {
   setUpAll(() async {
-    if (shot == null) return;
     final r = '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter'}/bin/cache/artifacts/material_fonts';
     for (final (f, l) in [('Roboto', ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf']), ('MaterialIcons', ['MaterialIcons-Regular.otf'])]) {
       final x = FontLoader(f);
@@ -139,11 +140,11 @@ void main() {
     await snap(t, '05_homnay');
   });
 
-  for (final (n, s) in [('dt', phone), ('mt', desk)]) {
+  for (final (n, s, z) in [('dt', phone, 1.0), ('mt', desk, 1.0), ('to', const Size(360, 740), 1.6)]) {
     testWidgets('mở mọi màn hình ($n)', (t) async {
       final app = await make(t, set: base);
       app.applyPlan(app.propose());
-      await open(t, app, s);
+      await open(t, app, s, scale: z);
       await snap(t, '${n}_homnay');
       for (final (i, x) in ['Lịch', 'Bài C++', 'Thuật toán', 'Guitar', 'Cài đặt'].indexed) {
         await nav(t, [Icons.calendar_month, Icons.code, Icons.school, Icons.music_note, Icons.settings][i]);
@@ -166,13 +167,15 @@ void main() {
       final app = await make(t, set: base, out: (i) => ok ? ans[i]! : 'sai');
       final p = app.bank.find('2')!;
       ans = {for (final c in (await t.runAsync(() => app.bank.tests(p)))!) c.input: c.expected};
-      await open(t, app, s);
+      await open(t, app, s, scale: z);
       await nav(t, Icons.code);
       await real(t, () => t.tap(find.text(p.title).hitTestable().first));
       await snap(t, '${n}_bai');
       Future<void> judgeIt() async {
         final b = find.text('Biên dịch và chấm');
-        await t.scrollUntilVisible(b, 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 40);
+        await t.scrollUntilVisible(b, 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 60);
+        await t.ensureVisible(b);
+        await settle(t);
         await real(t, () => t.tap(b));
       }
 
@@ -185,16 +188,17 @@ void main() {
       await judgeIt();
       expect(app.passed(p.id), isTrue);
       expect(app.understood(p.id), isFalse, reason: 'mã đúng không tự coi là đã hiểu bài');
-      await t.scrollUntilVisible(find.text('Nộp câu trả lời'), 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 40);
+      await t.scrollUntilVisible(find.text('Nộp câu trả lời'), 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 60);
       await snap(t, '${n}_dung');
       expect(find.textContaining('Độ phức tạp tham khảo'), findsNothing, reason: 'không lộ đáp án câu hỏi');
       final sc = find.byType(Scrollable).at(s == desk ? 1 : 0);
       Future<void> press(Finder f, double d) async {
-        await t.scrollUntilVisible(f, d, scrollable: sc, maxScrolls: 40);
+        await t.scrollUntilVisible(f, d, scrollable: sc, maxScrolls: 60);
         await t.ensureVisible(f);
         await settle(t);
         await t.tap(f);
         await settle(t);
+        expect(t.takeException(), isNull);
       }
 
       Finder radio(String x) => find.widgetWithText(RadioListTile<String>, x);

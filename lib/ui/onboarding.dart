@@ -87,7 +87,8 @@ class _OnboardingState extends State<Onboarding> {
             },
             controlsBuilder: (c, d) => Padding(
               padding: const EdgeInsets.only(top: 16),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
                 children: [
                   FilledButton(onPressed: d.onStepContinue, child: Text(step == steps.length - 1 ? 'Xong, xem đề xuất lịch' : 'Tiếp tục')),
                   if (step > 0) TextButton(onPressed: d.onStepCancel, child: const Text('Quay lại')),

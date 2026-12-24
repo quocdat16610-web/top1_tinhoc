@@ -158,7 +158,7 @@ void main() {
       expect(probe.verdict, Verdict.ac, reason: '${probe.message} ${probe.firstFail?.stderr}');
       expect((probe.passed, probe.total), (2, 2));
       await ok(j('int a,b;cin>>a>>b;cout<<3;'), Verdict.wa);
-      await ok(j('for(;;);', tl: 400), Verdict.tle);
+      await ok(j('volatile int x=0;for(;;)x=x+1;', tl: 400), Verdict.tle);
       await ok(j('int*p=nullptr;*p=1;'), Verdict.re);
       await ok(j('int x = "a";'), Verdict.ce);
       await ok(j('', ts: const []), Verdict.noData);
