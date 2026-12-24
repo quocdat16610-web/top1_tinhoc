@@ -25,7 +25,8 @@ class GuitarPage extends StatefulWidget {
 class _GuitarPageState extends State<GuitarPage> {
   String set = _sets.keys.first;
   final custom = TextEditingController(text: 'C G Am F');
-  final rec = AudioRecorder();
+  late final rec = AudioRecorder();
+  bool recUsed = false;
   StreamSubscription<Uint8List>? sub;
   Timer? timer;
   bool running = false, mic = false;
@@ -43,7 +44,7 @@ class _GuitarPageState extends State<GuitarPage> {
   void dispose() {
     timer?.cancel();
     sub?.cancel();
-    rec.dispose();
+    if (recUsed) rec.dispose();
     custom.dispose();
     super.dispose();
   }
@@ -62,6 +63,7 @@ class _GuitarPageState extends State<GuitarPage> {
     timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => sec++));
     if (!useMic) return;
     try {
+      recUsed = true;
       if (!await rec.hasPermission()) {
         return setState(() => err = 'Chưa có quyền micro. Buổi tập vẫn tính giờ; bạn có thể đánh dấu thủ công.');
       }
@@ -106,7 +108,7 @@ class _GuitarPageState extends State<GuitarPage> {
     await sub?.cancel();
     sub = null;
     try {
-      await rec.stop();
+      if (recUsed) await rec.stop();
     } catch (_) {}
     if (!mounted) return;
     final app = AppScope.read(context), t = tr;

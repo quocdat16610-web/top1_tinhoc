@@ -68,7 +68,8 @@ class Note extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     final (bg, fg, ic) = switch (tone) {
       Tone.info => (s.surfaceContainerHigh, s.onSurface, Icons.info_outline),
-      Tone.warn => (s.tertiaryContainer, s.onTertiaryContainer, Icons.warning_amber),
+      Tone.warn when s.brightness == Brightness.light => (const Color(0xFFFFE7B8), const Color(0xFF3F2E00), Icons.warning_amber),
+      Tone.warn => (const Color(0xFF574500), const Color(0xFFFFE7B8), Icons.warning_amber),
       Tone.ok => (s.primaryContainer, s.onPrimaryContainer, Icons.check_circle_outline),
       Tone.bad => (s.errorContainer, s.onErrorContainer, Icons.error_outline),
     };

@@ -70,7 +70,7 @@ void Loop(FaceCallback cb) {
         continue;
       }
       empty = 0;
-      auto gray = SoftwareBitmap::ConvertTo(bmp, BitmapPixelFormat::Gray8, BitmapAlphaMode::Ignore);
+      auto gray = SoftwareBitmap::Convert(bmp, BitmapPixelFormat::Gray8, BitmapAlphaMode::Ignore);
       bool seen = det.DetectFacesAsync(gray).get().Size() > 0;
       hist = ((hist << 1) | (seen ? 1u : 0u)) & 31u;
       int n = 0;

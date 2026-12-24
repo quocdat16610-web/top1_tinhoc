@@ -319,7 +319,8 @@ class _ProblemPageState extends State<ProblemPage> {
       if (r != null) ResultView(r),
       if (a.passed(p.id)) Section('Câu hỏi hiểu bài', children: [Comprehension(p, key: ValueKey('q${p.id}'))]),
       Section('Gợi ý', children: [
-        if (!hint && !a.passed(p.id))
+        // Mã đúng mà chưa trả lời câu hỏi thì không tự lộ ý tưởng: đó chính là đáp án.
+        if (!hint && !a.understood(p.id))
           OutlinedButton(onPressed: () async {
             if (await confirm(context, 'Xem gợi ý?', 'Hãy thử tự nghĩ ít nhất 10 phút trước. Gợi ý chỉ nói ý tưởng, không có mã.', yes: 'Xem')) setState(() => hint = true);
           }, child: const Text('Xem ý tưởng giải'))

@@ -27,7 +27,7 @@ class FakeSandbox extends Sandbox {
   @override
   Future<String?> compile(Directory d, String s) async => s.contains('LOI') ? 'main.cpp:1: error: LOI' : null;
   @override
-  Future<RunOut> run(Directory d, String i, int tl, int ml) async => RunOut('ok', stdout: out(i), ms: 1);
+  Future<RunOut> run(Directory d, String i, int tl, int ml) async => RunOut('ok', 1, 1000, out(i), '');
 }
 
 Future<App> make(WidgetTester t, {DateTime? now, String Function(String)? out, Map<String, dynamic>? set}) async {
@@ -57,11 +57,6 @@ Future<void> open(WidgetTester t, App app, Size s) async {
 Future<void> snap(WidgetTester t, String n) async {
   expect(t.takeException(), isNull, reason: n);
   if (shot == null) return;
-  await t.runAsync(() async {
-    for (final e in find.byType(Image).evaluate()) {
-      await precacheImage((e.widget as Image).image, e);
-    }
-  });
   await t.pump();
   await t.runAsync(() async {
     final i = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
@@ -74,6 +69,24 @@ Future<void> settle(WidgetTester t) async {
   for (var i = 0; i < 6; i++) {
     await t.pump(const Duration(milliseconds: 200));
   }
+}
+
+Future<void> nav(WidgetTester t, IconData i) async {
+  final bar = find.byType(NavigationBar).evaluate().isEmpty ? find.byType(NavigationRail) : find.byType(NavigationBar);
+  await t.tap(find.descendant(of: bar, matching: find.byIcon(i)));
+  await settle(t);
+}
+
+/// Cho các việc đọc tệp/ảnh thật chạy xong.
+Future<void> real(WidgetTester t, Future<void> Function() f) async {
+  await t.runAsync(() async {
+    await f();
+    for (var i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  });
+  await settle(t);
 }
 
 const base = {'start': '2027-01-04', 'days': 13, 'wake': '06:00', 'sleep': '23:00', 'free': 360, 'freeBy': <String, int>{}};
@@ -96,10 +109,11 @@ void main() {
     final app = await make(t);
     await open(t, app, phone);
     await snap(t, '01_thietlap');
-    await t.tap(find.text('Tiếp tục'));
+    await t.tap(find.text('Tiếp tục').hitTestable());
     await settle(t);
     await snap(t, '02_ranh');
-    await t.ensureVisible(find.text('Tiếp tục').first);
+    await t.drag(find.byType(Stepper), const Offset(0, -700));
+    await settle(t);
     await t.tap(find.text('Tiếp tục').hitTestable());
     await settle(t);
     await t.tap(find.text('Thêm lớp học thêm').hitTestable());
@@ -109,8 +123,7 @@ void main() {
     await t.tap(find.text('Lưu'));
     await settle(t);
     expect(find.text('Toán'), findsOneWidget);
-    await t.ensureVisible(find.text('Xong, xem đề xuất lịch'));
-    await t.tap(find.text('Xong, xem đề xuất lịch'));
+    await t.tap(find.text('Xong, xem đề xuất lịch').hitTestable());
     await settle(t);
     expect(app.ready, isTrue);
     if (find.text('Xem đề xuất').evaluate().isNotEmpty) {
@@ -133,8 +146,7 @@ void main() {
       await open(t, app, s);
       await snap(t, '${n}_homnay');
       for (final (i, x) in ['Lịch', 'Bài C++', 'Thuật toán', 'Guitar', 'Cài đặt'].indexed) {
-        await t.tap(find.byIcon([Icons.calendar_month, Icons.code, Icons.school, Icons.music_note, Icons.settings][i]).hitTestable().first);
-        await settle(t);
+        await nav(t, [Icons.calendar_month, Icons.code, Icons.school, Icons.music_note, Icons.settings][i]);
         await snap(t, '${n}_${i + 1}');
         expect(find.text(x), findsWidgets);
       }
@@ -155,19 +167,13 @@ void main() {
       final p = app.bank.find('2')!;
       ans = {for (final c in (await t.runAsync(() => app.bank.tests(p)))!) c.input: c.expected};
       await open(t, app, s);
-      await t.tap(find.byIcon(Icons.code).hitTestable().first);
-      await settle(t);
-      await t.tap(find.text(p.title).hitTestable().first);
-      await settle(t);
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
-      await settle(t);
+      await nav(t, Icons.code);
+      await real(t, () => t.tap(find.text(p.title).hitTestable().first));
       await snap(t, '${n}_bai');
       Future<void> judgeIt() async {
         final b = find.text('Biên dịch và chấm');
-        await t.scrollUntilVisible(b, 300, scrollable: find.byType(Scrollable).last.hitTestable().evaluate().isEmpty ? find.byType(Scrollable).first : find.ancestor(of: find.byKey(const Key('source'), skipOffstage: false), matching: find.byType(Scrollable)).first);
-        await t.tap(b);
-        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
-        await settle(t);
+        await t.scrollUntilVisible(b, 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 40);
+        await real(t, () => t.tap(b));
       }
 
       await judgeIt();
@@ -179,8 +185,31 @@ void main() {
       await judgeIt();
       expect(app.passed(p.id), isTrue);
       expect(app.understood(p.id), isFalse, reason: 'mã đúng không tự coi là đã hiểu bài');
-      expect(find.text('Câu hỏi hiểu bài', skipOffstage: false), findsWidgets);
+      await t.scrollUntilVisible(find.text('Nộp câu trả lời'), 300, scrollable: find.byType(Scrollable).at(s == desk ? 1 : 0), maxScrolls: 40);
       await snap(t, '${n}_dung');
+      expect(find.textContaining('Độ phức tạp tham khảo'), findsNothing, reason: 'không lộ đáp án câu hỏi');
+      final sc = find.byType(Scrollable).at(s == desk ? 1 : 0);
+      Future<void> press(Finder f, double d) async {
+        await t.scrollUntilVisible(f, d, scrollable: sc, maxScrolls: 40);
+        await t.ensureVisible(f);
+        await settle(t);
+        await t.tap(f);
+        await settle(t);
+      }
+
+      Finder radio(String x) => find.widgetWithText(RadioListTile<String>, x);
+      final wrong = ['O(1)', 'O(2^n)'].firstWhere((x) => x != p.cx);
+      await t.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Viết câu trả lời của bạn trước khi xem gợi ý'), 'n = 1 và n = 6');
+      await settle(t);
+      await press(find.text('So với trường hợp biên tham khảo'), 100);
+      await press(find.byType(CheckboxListTile), 100);
+      await press(radio(p.idea), -100);
+      await press(radio(wrong), 100);
+      await press(find.text('Nộp câu trả lời'), 100);
+      expect(app.understood(p.id), isFalse, reason: 'chọn sai thì chưa hoàn thành');
+      await press(radio(p.cx), -100);
+      await press(find.text('Nộp câu trả lời'), 100);
+      expect(app.understood(p.id), isTrue);
     });
   }
 

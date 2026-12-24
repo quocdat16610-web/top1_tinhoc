@@ -24,7 +24,7 @@ target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 
 # C++/WinRT cần ngoại lệ nên phần camera là thư viện riêng, không dùng _HAS_EXCEPTIONS=0.
 add_library(camera_face STATIC "camera_face.cpp")
-target_compile_features(camera_face PRIVATE cxx_std_17)
+target_compile_features(camera_face PRIVATE cxx_std_20)
 target_compile_options(camera_face PRIVATE /W3 /EHsc /utf-8 /bigobj)
 target_compile_definitions(camera_face PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(camera_face PUBLIC windowsapp.lib)
