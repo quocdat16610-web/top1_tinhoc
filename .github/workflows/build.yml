@@ -57,6 +57,32 @@ jobs:
           name: HocTap13Ngay-android
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+  android-khoa:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HocTap13Ngay-android
+          path: build/app/outputs/flutter-apk
+      - name: Bật KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Thử khóa ứng dụng và cuộc gọi trên máy ảo
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash tools/ci/android_lock.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: man-hinh-android
+          path: anh
   windows:
     runs-on: windows-latest
     steps:
@@ -81,20 +107,9 @@ jobs:
           g++ --version
           & $env:CPP_SANDBOX selftest
           flutter test test/windows_sandbox_test.dart
-      - name: Mở thử ứng dụng
+      - name: Thử khóa ứng dụng
         shell: pwsh
-        run: |
-          $p = Start-Process build\windows\x64\runner\Release\hoctap13.exe -PassThru
-          Start-Sleep 15
-          $p.Refresh()
-          if ($p.HasExited) { throw "Ứng dụng thoát với mã $($p.ExitCode)" }
-          "Tiêu đề cửa sổ: $($p.MainWindowTitle)"
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $i = New-Object System.Drawing.Bitmap $b.Width,$b.Height
-          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size)
-          $i.Save("$PWD\man_hinh.png")
-          Stop-Process $p
+        run: tools/ci/windows_lock.ps1
       - name: Bộ cài
         shell: pwsh
         run: |
@@ -111,7 +126,7 @@ jobs:
         if: always()
         with:
           name: man-hinh-windows
-          path: man_hinh.png
+          path: anh
       - uses: actions/upload-artifact@v4
         with:
           name: HocTap13Ngay-windows

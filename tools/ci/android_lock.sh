@@ -1,0 +1,40 @@
+#!/bin/bash
+# Thử khóa ứng dụng thật trên máy ảo: phủ màn hình, cuộc gọi đến, trình gọi điện, mở khóa.
+set -u
+P=vn.top1tinhoc.hoctap13; T=com.android.chrome; mkdir -p anh; fail=0
+adb root >/dev/null; adb wait-for-device
+adb install -r build/app/outputs/flutter-apk/app-release.apk || exit 1
+adb shell appops set $P GET_USAGE_STATS allow
+adb shell appops set $P SYSTEM_ALERT_WINDOW allow
+adb shell pm grant $P android.permission.READ_PHONE_STATE
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS
+adb shell pm path $T || exit 1
+adb shell settings put system screen_off_timeout 1800000
+export TZ=$(adb shell getprop persist.sys.timezone | tr -d '\r')
+python3 tools/ci/seed.py android $T > seed.json
+# Chạy một lần để tạo thư mục dữ liệu rồi mới đặt dữ liệu thử.
+adb shell am start -W -n $P/.MainActivity; sleep 12; adb exec-out screencap -p > anh/0_thietlap.png
+D=/data/data/$P/files; O=$(adb shell stat -c %u:%g $D | tr -d '\r')
+adb shell am force-stop $P; adb push seed.json $D/du_lieu.json >/dev/null; adb shell "rm -f $D/du_lieu.json.bak; chown $O $D/du_lieu.json; restorecon $D/du_lieu.json"
+overlay() { adb shell dumpsys window windows | tr -d '\r' | awk '/Window #/{w=($0 ~ /'$P'/ && $0 !~ /MainActivity|Splash/)} w&&/ty=APPLICATION_OVERLAY/{print "1"; exit}' | grep -q 1; }
+expect() { # mô tả, có|không
+  local r=không; for i in 1 2 3 4 5 6 7 8 9 10; do if overlay; then r=có; else r=không; fi; [ $r = "$2" ] && break; sleep 1; done
+  if [ $r = "$2" ]; then echo "ĐẠT   $1 (màn hình khóa: $r)"; else echo "HỎNG  $1: cần $2, thực tế $r"; fail=1; fi
+  n=$((${n:-0}+1)); adb exec-out screencap -p > anh/$n.png
+}
+adb shell am start -W -n $P/.MainActivity; sleep 12
+adb shell dumpsys activity services $P | grep -m1 -E "isForeground=true" && echo "ĐẠT   dịch vụ chạy công khai" || { echo "HỎNG  dịch vụ không chạy"; fail=1; }
+expect "đang ở chính ứng dụng" không
+open() { adb shell monkey -p $T -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 3; }
+open; expect "mở ứng dụng bị khóa" có
+adb emu gsm call 5551234; sleep 3; expect "có cuộc gọi đến" không
+adb shell input keyevent KEYCODE_CALL; sleep 3; expect "đang nghe máy" không
+adb emu gsm cancel 5551234; sleep 3; open; expect "hết cuộc gọi, việc chưa xong" có
+adb shell am start -a android.intent.action.DIAL; sleep 3; expect "mở trình gọi điện" không
+adb shell am start -a android.settings.SETTINGS; sleep 3; expect "mở Cài đặt" không
+adb shell input keyevent KEYCODE_HOME; sleep 2; expect "màn hình chính" không
+open; expect "mở lại ứng dụng bị khóa" có
+adb shell am crash $P >/dev/null 2>&1; sleep 2
+adb shell am force-stop $P; sleep 2; expect "buộc dừng thì gỡ khóa" không
+adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $P" -A12 | grep -v "shell-initiated crash" | head -60 > anh/loi.txt; cat anh/loi.txt
+exit $fail
