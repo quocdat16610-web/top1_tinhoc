@@ -228,7 +228,7 @@ class LinuxSandbox extends Sandbox {
     final inner = 'ulimit -v ${mlMb * 1024} -f ${_maxOut ~/ 512} -u 64; exec timeout -s KILL ${tlMs / 1000} /w/main < /w/in.txt';
     final r = await Process.run('sh', ['-c', 'exec bwrap --unshare-all --die-with-parent --new-session --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /bin /bin --ro-bind "\$1" /w --chdir /tmp --tmpfs /tmp sh -c "\$2" > "\$1/out.txt" 2> "\$1/err.txt"', 'sh', dir.path, inner]);
     final ms = sw.elapsedMilliseconds, c = r.exitCode;
-    final st = c == 0 ? 'ok' : (c == 137 && ms >= tlMs ? 'tle' : (c == 153 ? 'ole' : 're'));
+    final st = c == 0 ? 'ok' : ((c == 137 || c == 124) && ms >= tlMs ? 'tle' : (c == 153 ? 'ole' : 're'));
     return readRun(dir, st, ms, 0, c == 0 || st == 'tle' ? '' : 'Mã thoát $c');
   }
 }

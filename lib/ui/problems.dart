@@ -40,7 +40,7 @@ class _ProblemListState extends State<ProblemList> {
         _ => true,
       };
     }).toList();
-    return Column(
+    final header = Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -72,11 +72,13 @@ class _ProblemListState extends State<ProblemList> {
           ),
         ),
         if (!app.bank.hasPack) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Note('Chưa nhập gói đề nên chưa xem được nội dung bài. Vào Cài đặt → Gói đề từ sách để chọn tệp GoiDe_200bai.zip.', tone: Tone.warn)),
-        Expanded(
-          child: ListView.builder(
-            itemCount: l.length,
+      ],
+    );
+    return ListView.builder(
+            itemCount: l.length + 1,
             itemBuilder: (c, i) {
-              final p = l[i], s = app.progress(p.id);
+              if (i == 0) return header;
+              final p = l[i - 1], s = app.progress(p.id);
               return ListTile(
                 leading: CircleAvatar(
                   backgroundColor: app.passed(p.id) ? Theme.of(c).colorScheme.primary : null,
@@ -89,9 +91,6 @@ class _ProblemListState extends State<ProblemList> {
                 onTap: () => Navigator.push(c, MaterialPageRoute<void>(builder: (_) => ProblemPage(p.id))),
               );
             },
-          ),
-        ),
-      ],
     );
   }
 }

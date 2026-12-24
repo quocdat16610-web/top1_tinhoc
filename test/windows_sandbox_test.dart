@@ -39,7 +39,7 @@ void main() {
     expect(r.verdict, Verdict.tle, reason: why(r));
   });
   t('lỗi khi chạy', () async {
-    for (final b in ['volatile int*p=nullptr;*p=1;', 'volatile int z=0;cout<<1/z;', 'throw runtime_error("x");', 'return 5;', 'vector<int> v;v.at(3);']) {
+    for (final b in ['volatile int*p=nullptr;*p=1;', 'volatile int z=0;cout<<10/z;', 'throw runtime_error("x");', 'return 5;', 'vector<int> v;v.at(3);']) {
       final r = await j(b);
       expect(r.verdict, Verdict.re, reason: '$b ${why(r)}');
     }

@@ -169,7 +169,10 @@ void main() {
       ans = {for (final c in (await t.runAsync(() => app.bank.tests(p)))!) c.input: c.expected};
       await open(t, app, s, scale: z);
       await nav(t, Icons.code);
-      await real(t, () => t.tap(find.text(p.title).hitTestable().first));
+      await t.scrollUntilVisible(find.text(p.title), 200, scrollable: find.byType(Scrollable).first, maxScrolls: 20);
+      await t.ensureVisible(find.text(p.title));
+      await settle(t);
+      await real(t, () => t.tap(find.text(p.title)));
       await snap(t, '${n}_bai');
       Future<void> judgeIt() async {
         final b = find.text('Biên dịch và chấm');
