@@ -192,13 +192,15 @@ Outcome RunContained(const wstring& dir, const wstring& exe, const wstring& args
 
   wchar_t root[MAX_PATH] = L"C:\\Windows";
   GetWindowsDirectoryW(root, MAX_PATH);
-  // Môi trường tối thiểu: không để lộ biến môi trường của người dùng.
-  wstring env = wstring(L"PATH=") + root + L"\\System32";
-  env += L'\0';
-  env += wstring(L"SystemRoot=") + root;
-  env += L'\0';
-  env += L"TEMP=" + dir;
-  env += L'\0';
+  // Môi trường tối thiểu: không để lộ biến môi trường của người dùng. Windows đòi LOCALAPPDATA
+  // khi tạo AppContainer rồi tự đổi nó sang thư mục riêng của hộp cát.
+  wchar_t local[MAX_PATH] = L"";
+  GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+  wstring env;
+  for (const wstring& v : {wstring(L"LOCALAPPDATA=") + local, wstring(L"PATH=") + root + L"\\System32", wstring(L"SystemRoot=") + root, L"TEMP=" + dir, L"TMP=" + dir}) {
+    env += v;
+    env += L'\0';
+  }
   env += L'\0';
 
   wstring cmd = L"\"" + exe + L"\"" + args;
