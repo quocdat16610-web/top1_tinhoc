@@ -30,7 +30,10 @@ void main() {
     t = DateTime(2026, 12, 26, 9);
     expect(a.lateBlocks, isNotEmpty);
     final p = a.propose();
+    var n = 0;
+    a.addListener(() => n++);
     a.applyPlan(p);
+    expect(n, 1, reason: 'mỗi lần báo là tính lại cả lịch: báo hàng trăm lần làm điện thoại đứng nhiều giây');
     expect((a.lateBlocks.length, a.conflicts.length), (0, 0));
     final l = a.blocks;
     for (var i = 1; i < l.length; i++) {

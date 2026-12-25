@@ -164,7 +164,9 @@ class App extends ChangeNotifier {
 
   /// Thay các khung chưa xong bằng đề xuất đã được người dùng đồng ý. Khung đã xong được giữ lại,
   /// trừ khi việc làm xong sớm còn chiếm đúng giờ mà lịch mới cần (tiến độ của việc đó không mất).
-  void applyPlan(Plan p) {
+  void applyPlan(Plan p) => store.batch(() => _applyPlan(p));
+
+  void _applyPlan(Plan p) {
     for (final b in [...blocks]) {
       if ((b.kind == 'break' ? b.end.isAfter(now) : !isDone(b)) || p.blocks.any((n) => n.span.overlaps(b.span))) store.delete('block', b.id);
     }

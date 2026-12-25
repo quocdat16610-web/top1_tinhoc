@@ -105,6 +105,7 @@ class SyncService extends ChangeNotifier {
   /// Khác null khi cả hai máy đều đã có lịch: điện thoại phải hỏi người dùng chọn một.
   Rec? otherSchedule;
   Timer? _schedTimer;
+  final _out = <String, Rec>{};
 
   Rec _export() {
     final d = store.export();
@@ -160,7 +161,16 @@ class SyncService extends ChangeNotifier {
         _schedTimer = Timer(const Duration(milliseconds: 300), () => _c?.send({'t': 'sched', 'd': store.exportSchedule()}));
         return;
       }
-      _c?.send({'t': 'sync', 'd': {t: {id: r}}});
+      if (_c == null) return;
+      // Các thay đổi trong cùng một thao tác đi chung một gói.
+      if (_out.isEmpty) {
+        scheduleMicrotask(() {
+          final d = {..._out};
+          _out.clear();
+          _c?.send({'t': 'sync', 'd': d});
+        });
+      }
+      (_out[t] ??= {})[id] = r;
     };
     if (isHost) {
       await _listen();

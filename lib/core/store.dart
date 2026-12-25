@@ -130,7 +130,27 @@ class Store extends ChangeNotifier {
     return n;
   }
 
+  int _batch = 0;
+  bool _dirty = false;
+
+  /// Gộp nhiều lần sửa thành một lần báo thay đổi (xác nhận lịch sửa hàng trăm khung).
+  void batch(void Function() f) {
+    _batch++;
+    try {
+      f();
+    } finally {
+      if (--_batch == 0 && _dirty) {
+        _dirty = false;
+        _changed();
+      }
+    }
+  }
+
   void _changed() {
+    if (_batch > 0) {
+      _dirty = true;
+      return;
+    }
     notifyListeners();
     if (file == null) return;
     _timer?.cancel();

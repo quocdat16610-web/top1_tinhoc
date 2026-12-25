@@ -67,6 +67,12 @@ void main() {
     await until(() => p.b.get('class', 'x') != null);
     p.b.delete('block', 'pc0');
     p.b.patch('settings', 'main', {'free': 300});
+    p.a.batch(() {
+      for (var i = 0; i < 300; i++) {
+        p.a.put('block', 'n$i', {'title': '$i'});
+      }
+    });
+    await until(() => ids(p.b, 'block').where((x) => x.startsWith('n')).length == 300);
     await until(() => p.a.get('block', 'pc0') == null && p.a.get('settings', 'main')!['free'] == 300);
     await p.close();
   });
