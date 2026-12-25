@@ -60,6 +60,7 @@ class _ShellState extends State<Shell> {
     };
     final body = Column(
       children: [
+        if (app.sync.otherSchedule != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: ScheduleChoice(app)),
         LockBanner(app),
         CameraBar(app),
         Expanded(child: page),

@@ -20,7 +20,7 @@ Tải ở tab **Actions** của kho này → lần chạy `build` mới nhất c
    Có sẵn Code::Blocks/Dev-C++ thì chọn thẳng `g++.exe` trong *Cài đặt → Trình biên dịch C++*. Bấm **Chạy thử** để kiểm tra.
 3. **Android**: chép APK sang máy, mở và cho phép cài từ nguồn này.
 4. **Gói đề**: trên từng máy, *Cài đặt → Gói đề từ sách* → chọn `GoiDe_200bai.zip`. Gói được giao riêng vì kho này công khai còn nội dung sách thì không phải của kho.
-5. **Ghép nối**: máy tính *Cài đặt → Ghép nối → Tạo mã*; nhập mã trên điện thoại. Hai máy cùng mạng Wi-Fi. Windows hỏi tường lửa thì chọn mạng **Riêng tư**. Nếu không tự tìm thấy nhau, nhập địa chỉ IP hiện trên máy tính.
+5. **Ghép nối**: chỉ cần thiết lập lịch ở **một** máy. Ở máy còn lại bấm *Ghép nối và lấy lịch* ngay màn hình đầu. Nếu cả hai máy đã có lịch, điện thoại sẽ hỏi giữ lịch nào. Hai máy phải cùng phiên bản. Máy tính *Cài đặt → Ghép nối → Tạo mã*; nhập mã trên điện thoại. Hai máy cùng mạng Wi-Fi. Windows hỏi tường lửa thì chọn mạng **Riêng tư**. Nếu không tự tìm thấy nhau, nhập địa chỉ IP hiện trên máy tính.
 6. **Chấm bài từ điện thoại**: bật *Chấm bài giúp điện thoại đã ghép nối* trên máy tính. Lần đầu gửi, điện thoại hỏi đồng ý.
 7. **Khóa ứng dụng**: *Cài đặt → Khóa ứng dụng khi trễ hạn* trên từng máy: cấp quyền, chọn ứng dụng, bật công tắc.
 

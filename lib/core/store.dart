@@ -83,6 +83,32 @@ class Store extends ChangeNotifier {
 
   Rec export() => {for (final e in _t.entries) if (shouldSync(e.key)) e.key: e.value};
 
+  /// Các bảng tạo nên lịch: khi ghép hai máy lần đầu phải lấy trọn của một máy, không trộn.
+  static const schedule = {'settings', 'class', 'off', 'block'};
+  Rec exportSchedule() => {for (final t in schedule) t: {for (final e in all(t)) e.key: e.value}};
+
+  /// Dùng trọn lịch [keep]; mọi bản ghi lịch khác (ở máy này hoặc trong [drop]) bị xóa ở cả hai máy.
+  void adoptSchedule(Rec keep, Rec drop) {
+    var u = DateTime.now().millisecondsSinceEpoch;
+    for (final src in [keep, drop, _t]) {
+      for (final t in schedule) {
+        for (final r in (src[t] as Map? ?? const {}).values) {
+          final x = (r as Map)['u'];
+          if (x is int && x >= u) u = x + 1;
+        }
+      }
+    }
+    for (final t in schedule) {
+      final k = keep[t] as Map? ?? const {};
+      final ids = {...k.keys, ...(drop[t] as Map? ?? const {}).keys, ...?_t[t]?.keys};
+      _t[t] = {
+        for (final id in ids)
+          '$id': k[id] is Map && (k[id] as Map)['x'] != true ? {...Rec.from(k[id] as Map), 'u': u} : {'u': u, 'x': true},
+      };
+    }
+    _changed();
+  }
+
   /// Gộp dữ liệu từ thiết bị đã ghép nối. Trả về số bản ghi thay đổi.
   int merge(Rec remote) {
     var n = 0;

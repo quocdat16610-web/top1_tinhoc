@@ -174,8 +174,17 @@ class App extends ChangeNotifier {
     return [
       for (final b in blocks)
         if (b.end.isAfter(now) && b.kind != 'break')
-          if (i.conflict(b.span) case final String why) (b, why),
+          if ((i.conflict(b.span) ?? _overlap(b)) case final String why) (b, why),
     ];
+  }
+
+  /// Hai máy cùng xác nhận lịch khi mất mạng có thể tạo ra hai việc trùng giờ.
+  String? _overlap(Block b) {
+    final l = blocks;
+    for (var k = l.indexOf(b) - 1; k >= 0 && b.start.difference(l[k].start).inHours < 5; k--) {
+      if (l[k].kind != 'break' && l[k].span.overlaps(b.span)) return 'Trùng với "${l[k].title}"';
+    }
+    return null;
   }
 
   /// Kiểm tra trước khi người dùng tự dời một khung.

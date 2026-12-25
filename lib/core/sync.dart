@@ -99,6 +99,48 @@ class SyncService extends ChangeNotifier {
   final _msg = StreamController<Map>.broadcast();
   Stream<Map> get messages => _msg.stream;
 
+  /// Hai máy chưa thống nhất dùng lịch của máy nào (chỉ xảy ra ở lần ghép đầu).
+  bool get held => store.get('local', 'pair')?['merged'] != true;
+
+  /// Khác null khi cả hai máy đều đã có lịch: điện thoại phải hỏi người dùng chọn một.
+  Rec? otherSchedule;
+  Timer? _schedTimer;
+
+  Rec _export() {
+    final d = store.export();
+    if (held) d.removeWhere((k, _) => Store.schedule.contains(k));
+    return d;
+  }
+
+  void _setMerged(bool v) => store.put('local', 'pair', {...?store.get('local', 'pair'), 'merged': v});
+  static bool hasPlan(Rec d) => ((d['settings'] as Map?)?['main'] as Map?)?['start'] is String;
+  static String _plain(Object? v) => switch (v) {
+    Map m => '{${[for (final k in m.keys.map((k) => '$k').where((k) => k != 'u').toList()..sort()) '$k:${_plain(m[k])}'].join(',')}}',
+    List l => '[${l.map(_plain).join(',')}]',
+    _ => jsonEncode(v),
+  };
+
+  void _onSchedule(Rec theirs) {
+    if (isHost || !held) return;
+    final mine = store.exportSchedule();
+    otherSchedule = theirs;
+    if (!hasPlan(mine)) return chooseSchedule(theirs: true);
+    if (!hasPlan(theirs) || _plain(mine) == _plain(theirs)) return chooseSchedule(theirs: false);
+    _st('Cả hai máy đều có lịch: hãy chọn lịch muốn giữ');
+  }
+
+  /// Người dùng (hoặc máy, khi chỉ một bên có lịch) chọn lịch; bên kia nhận theo.
+  void chooseSchedule({required bool theirs}) {
+    final o = otherSchedule, c = _c;
+    if (o == null || c == null) return;
+    otherSchedule = null;
+    final mine = store.exportSchedule();
+    theirs ? store.adoptSchedule(o, mine) : store.adoptSchedule(mine, o);
+    _setMerged(true);
+    c.send({'t': 'sync', 'first': true, 'd': _export()});
+    _st('Đã kết nối với $peerName');
+  }
+
   void _st(String s) {
     status = s;
     notifyListeners();
@@ -111,7 +153,14 @@ class SyncService extends ChangeNotifier {
     _key = base64Decode(k['key'] as String);
     _on = true;
     store.onLocalChange = (t, id, r) {
-      if (store.shouldSync(t)) _c?.send({'t': 'sync', 'd': {t: {id: r}}});
+      if (!store.shouldSync(t)) return;
+      if (held && Store.schedule.contains(t)) {
+        // Chưa thống nhất: gửi lại trọn lịch để điện thoại so sánh, không trộn từng bản ghi.
+        _schedTimer?.cancel();
+        _schedTimer = Timer(const Duration(milliseconds: 300), () => _c?.send({'t': 'sched', 'd': store.exportSchedule()}));
+        return;
+      }
+      _c?.send({'t': 'sync', 'd': {t: {id: r}}});
     };
     if (isHost) {
       await _listen();
@@ -125,6 +174,8 @@ class SyncService extends ChangeNotifier {
     _on = false;
     _retry?.cancel();
     _ping?.cancel();
+    _schedTimer?.cancel();
+    otherSchedule = null;
     _udp?.close();
     _udp = null;
     await _c?.ws.close();
@@ -223,7 +274,7 @@ class SyncService extends ChangeNotifier {
         }
       }
       if (ok == null) {
-        if (_c == null) _st('Chưa thấy máy tính trong mạng. Sẽ tự thử lại.');
+        if (_c == null && !status.startsWith('Máy kia')) _st('Chưa thấy máy tính trong mạng. Sẽ tự thử lại.');
       } else if (ok != last) {
         store.put('local', 'lastAddr', {'a': ok});
       }
@@ -250,16 +301,25 @@ class SyncService extends ChangeNotifier {
       final link = await SecureLink.create(key, isHost ? mine : theirs, isHost ? theirs : mine, host: isHost);
       final c = _Conn(ws, link);
       // Gói đầu tiên phải giải mã được bằng khóa ghép nối thì mới tin cậy phía bên kia.
-      c.send({'t': 'hello', 'name': Platform.localHostname, 'os': Platform.operatingSystem, 'now': DateTime.now().millisecondsSinceEpoch});
+      c.send({'t': 'hello', 'v': 2, 'held': held, 'name': Platform.localHostname, 'os': Platform.operatingSystem, 'now': DateTime.now().millisecondsSinceEpoch});
       final h = await link.open(await next());
       if (h['t'] != 'hello') throw const FormatException('thiếu lời chào');
+      if (h['v'] != 2) {
+        _st('Máy kia đang dùng bản cũ. Hãy cập nhật ứng dụng trên cả hai máy.');
+        throw const FormatException('khác phiên bản');
+      }
       await _c?.ws.close();
+      if (h['held'] == true && !held) _setMerged(false);
       _c = c;
       peerName = '${h['name']}';
       skew = Duration(milliseconds: (h['now'] as int) - DateTime.now().millisecondsSinceEpoch);
       _st('Đã kết nối với $peerName');
       _msg.add({'t': 'connected'});
-      c.send({'t': 'sync', 'd': store.export()});
+      c.send({'t': 'sync', 'd': _export()});
+      if (held) {
+        if (isHost) _st('Đã kết nối với $peerName. Đang thống nhất lịch (xem điện thoại)');
+        c.send({'t': 'sched', 'd': store.exportSchedule()});
+      }
       unawaited(_pump(c, it));
     } catch (e) {
       if (e is SecretBoxAuthenticationError) _st('Có thiết bị dùng sai mã ghép nối, đã từ chối.');
@@ -273,7 +333,15 @@ class SyncService extends ChangeNotifier {
       while (await it.moveNext()) {
         final m = await c.link.open(it.current as List<int>);
         if (m['t'] == 'sync') {
-          store.merge(Rec.from(m['d'] as Map));
+          final d = Rec.from(m['d'] as Map), first = m['first'] == true && held;
+          if (held && !first) d.removeWhere((k, _) => Store.schedule.contains(k));
+          store.merge(d);
+          if (first) {
+            _setMerged(true);
+            _st('Đã kết nối với $peerName');
+          }
+        } else if (m['t'] == 'sched') {
+          _onSchedule(Rec.from(m['d'] as Map));
         } else {
           _msg.add(m);
         }
@@ -283,6 +351,7 @@ class SyncService extends ChangeNotifier {
       await c.ws.close();
       if (identical(_c, c)) {
         _c = null;
+        otherSchedule = null;
         _msg.add({'t': 'disconnected'});
         _st(isHost ? 'Mất kết nối, đang chờ điện thoại' : 'Mất kết nối, đang thử lại');
       }
@@ -296,7 +365,7 @@ class SyncService extends ChangeNotifier {
     return true;
   }
 
-  void resync() => _c?.send({'t': 'sync', 'd': store.export()});
+  void resync() => _c?.send({'t': 'sync', 'd': _export()});
 
   static Future<List<String>> addresses() async => [
     for (final n in await NetworkInterface.list(type: InternetAddressType.IPv4))

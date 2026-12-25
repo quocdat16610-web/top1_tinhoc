@@ -4,6 +4,7 @@ import '../core/app.dart';
 import '../core/store.dart';
 import '../core/time.dart';
 import 'plan.dart';
+import 'settings.dart';
 import 'widgets.dart';
 
 class Onboarding extends StatefulWidget {
@@ -76,7 +77,17 @@ class _OnboardingState extends State<Onboarding> {
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: Stepper(
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Note('Đã có lịch ở máy kia? Ghép nối để lấy lịch sang, không cần nhập lại.', actions: [
+                FilledButton.tonal(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Ghép nối')), body: const PairSettings(fromSetup: true)))),
+                  child: const Text('Ghép nối và lấy lịch'),
+                ),
+              ]),
+            ),
+            Expanded(child: Stepper(
             currentStep: step,
             onStepTapped: (i) => setState(() => step = i),
             steps: steps,
@@ -95,7 +106,8 @@ class _OnboardingState extends State<Onboarding> {
                 ],
               ),
             ),
-          ),
+          )),
+          ]),
         ),
       ),
     );

@@ -236,7 +236,10 @@ class CameraSettings extends StatelessWidget {
 }
 
 class PairSettings extends StatefulWidget {
-  const PairSettings({super.key});
+  const PairSettings({super.key, this.fromSetup = false});
+
+  /// Mở từ màn hình thiết lập: tự đóng khi đã lấy được lịch.
+  final bool fromSetup;
   @override
   State<PairSettings> createState() => _PairSettingsState();
 }
@@ -267,10 +270,16 @@ class _PairSettingsState extends State<PairSettings> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context), sy = app.sync, host = sy.isHost;
+    if (widget.fromSetup && app.ready && !sy.held) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) Navigator.popUntil(context, (r) => r.isFirst);
+      });
+    }
     final my = app.store.get('local', 'pair')?['code'] as String?;
     return Pane(
       children: [
         Note(sy.status, tone: sy.connected ? Tone.ok : Tone.info),
+        ScheduleChoice(app),
         if (sy.connected && sy.skew.inSeconds.abs() > 60) Note('Đồng hồ hai máy lệch ${sy.skew.inSeconds.abs()} giây. Hãy bật chỉnh giờ tự động để khóa/mở đúng lúc.', tone: Tone.warn),
         const Text('Hai máy nối trực tiếp trong cùng mạng Wi-Fi (hoặc điện thoại phát Wi-Fi cho máy tính), dữ liệu được mã hóa AES-256 bằng khóa sinh từ mã ghép nối. Khi không cùng mạng, mỗi máy vẫn khóa/mở theo lịch đã đồng bộ lần cuối.'),
         const SizedBox(height: 12),
@@ -317,6 +326,35 @@ class _PairSettingsState extends State<PairSettings> {
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Cho phép gửi mã sang máy tính để chấm'), subtitle: const Text('Tắt để ứng dụng hỏi lại trước lần gửi kế tiếp'), value: app.local['judgeConsent'] == true, onChanged: (v) => app.setLocal({'judgeConsent': v})),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Hỏi giữ lịch nào khi cả hai máy đều đã có lịch. Không tự đổi lịch đã xác nhận.
+class ScheduleChoice extends StatelessWidget {
+  const ScheduleChoice(this.app, {super.key});
+  final App app;
+
+  static String _sum(Map d) {
+    int n(String t) => (d[t] as Map? ?? const {}).length;
+    final jobs = (d['block'] as Map? ?? const {}).values.where((b) => (b as Map)['kind'] != 'break').length;
+    final s = ((d['settings'] as Map?)?['main'] as Map?)?['start'];
+    return 'bắt đầu ${s is String ? dayLabel(parseDay(s)) : '?'}, $jobs việc, ${n('class')} lớp học thêm, ${n('off')} giờ bận';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = app.sync.otherSchedule;
+    if (o == null) return const SizedBox.shrink();
+    return Note(
+      'Cả hai máy đều đã có lịch. Bạn muốn dùng lịch nào cho cả hai?\n'
+      '• Máy tính: ${_sum(o)}\n• Điện thoại này: ${_sum(app.store.exportSchedule())}\n'
+      'Lịch không chọn sẽ bị thay ở máy đó. Tiến độ bài đã làm được giữ từ cả hai máy.',
+      tone: Tone.warn,
+      actions: [
+        FilledButton(onPressed: () => app.sync.chooseSchedule(theirs: true), child: const Text('Dùng lịch máy tính')),
+        OutlinedButton(onPressed: () => app.sync.chooseSchedule(theirs: false), child: const Text('Dùng lịch điện thoại')),
       ],
     );
   }
