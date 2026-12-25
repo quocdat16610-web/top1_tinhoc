@@ -195,9 +195,10 @@ class RecordService : Service() {
         val w = (m.widthPixels * k).toInt() / 16 * 16
         val hh = (m.heightPixels * k).toInt() / 16 * 16
         val r = recorder("screen", w, hh, speed, 0)
+        val out = r.surface // mỗi lần đọc r.surface là một đối tượng mới nên phải giữ lại
         val rd = if (speed > 1) ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 3) else null
         preview = rd
-        display = p.createVirtualDisplay("HocTap13Ngay", w, hh, (m.densityDpi * k).toInt().coerceAtLeast(120), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rd?.surface ?: r.surface, null, h)
+        display = p.createVirtualDisplay("HocTap13Ngay", w, hh, (m.densityDpi * k).toInt().coerceAtLeast(120), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rd?.surface ?: out, null, h)
         r.start()
         if (rd != null) {
             val t = HandlerThread("tuanhanh").also { it.start() }
@@ -213,8 +214,8 @@ class RecordService : Service() {
                 }
                 val b = bmp
                 if (b != null) {
-                    val c = r.surface.lockHardwareCanvas()
-                    try { c.drawBitmap(b, 0f, 0f, null) } finally { r.surface.unlockCanvasAndPost(c) }
+                    val c = out.lockHardwareCanvas()
+                    try { c.drawBitmap(b, 0f, 0f, null) } finally { out.unlockCanvasAndPost(c) }
                     b.prepareToDraw()
                 }
             }
@@ -237,6 +238,7 @@ class RecordService : Service() {
         val rot = getSystemService(WindowManager::class.java).defaultDisplay.rotation * 90
         val turn = if (front) (sensor + rot) % 360 else (sensor - rot + 360) % 360
         val r = recorder("camera", size.width, size.height, speed, turn)
+        val out = r.surface // mỗi lần đọc r.surface là một đối tượng mới nên phải giữ lại
         val t = HandlerThread("xemtruoc").also { it.start() }
         thread = t
         val pv = ImageReader.newInstance(small.width, small.height, ImageFormat.YUV_420_888, 2)
@@ -256,14 +258,14 @@ class RecordService : Service() {
                 if (ended) return d.close()
                 device = d
                 try {
-                    d.createCaptureSession(listOf(r.surface, pv.surface), object : CameraCaptureSession.StateCallback() {
+                    d.createCaptureSession(listOf(out, pv.surface), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(s: CameraCaptureSession) {
                             if (ended) return
                             try {
-                                s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { if (speed == 1) addTarget(r.surface); addTarget(pv.surface) }.build(), null, h)
+                                s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { if (speed == 1) addTarget(out); addTarget(pv.surface) }.build(), null, h)
                                 r.start()
                                 if (speed > 1) {
-                                    val one = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(r.surface); addTarget(pv.surface) }.build()
+                                    val one = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(out); addTarget(pv.surface) }.build()
                                     every(speed, Handler(t.looper)) { s.capture(one, null, h) }
                                 }
                                 begun()
