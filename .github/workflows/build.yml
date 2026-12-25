@@ -77,6 +77,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: bash tools/ci/android_lock.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -107,6 +108,11 @@ jobs:
           g++ --version
           & $env:CPP_SANDBOX selftest
           flutter test test/windows_sandbox_test.dart
+      - name: Media Foundation (máy chủ Windows không bật sẵn)
+        shell: pwsh
+        run: |
+          $f = Get-WindowsFeature Server-Media-Foundation; "Trạng thái: $($f.InstallState)"
+          if ($f.InstallState -eq 'Available') { Install-WindowsFeature Server-Media-Foundation | Out-String }
       - name: Thử khóa ứng dụng
         shell: pwsh
         run: tools/ci/windows_lock.ps1

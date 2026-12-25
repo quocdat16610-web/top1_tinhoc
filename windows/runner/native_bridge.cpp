@@ -3,17 +3,20 @@
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <chrono>
 #include <map>
 
 #include "camera_face.h"
+#include "recorder.h"
 #include "resource.h"
 
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 
 using flutter::EncodableList;
 using flutter::EncodableMap;
@@ -198,6 +201,26 @@ void OnFace(int state, int percent, const char* error) {
                reinterpret_cast<LPARAM>(error ? new std::string(error) : nullptr));
 }
 
+void OnRecordEvent(RecordEvent* e) {
+  if (!PostMessageW(g_window, NativeBridge::kRecordMessage, 0, reinterpret_cast<LPARAM>(e))) delete e;
+}
+
+// <Video của người dùng>\HocTap13Ngay\HocTap_<ngày giờ>_<loại>_x<tốc độ>.mp4
+std::wstring VideoPath(bool screen, int speed) {
+  PWSTR p = nullptr;
+  std::wstring d;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, KF_FLAG_CREATE, nullptr, &p))) d = p;
+  CoTaskMemFree(p);
+  if (d.empty()) return {};
+  d += L"\\HocTap13Ngay";
+  if (!CreateDirectoryW(d.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return {};
+  SYSTEMTIME t;
+  GetLocalTime(&t);
+  wchar_t n[128];
+  swprintf_s(n, L"\\HocTap_%04d-%02d-%02d_%02d-%02d-%02d_%s_x%d.mp4", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, screen ? L"manhinh" : L"camera", speed);
+  return d + n;
+}
+
 }  // namespace
 
 NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window) : window_(window) {
@@ -214,6 +237,7 @@ NativeBridge::~NativeBridge() {
     Shell_NotifyIconW(NIM_DELETE, &d);
   }
   CameraFaceStop();
+  RecordStop(true);
 }
 
 void NativeBridge::Emit(const char* name, EncodableMap args) {
@@ -251,6 +275,26 @@ void NativeBridge::Handle(const flutter::MethodCall<EncodableValue>& call, std::
   } else if (m == "nudge") {
     if (const auto* a = std::get_if<EncodableMap>(call.arguments()))
       if (auto* v = Get(*a, "text"); v && std::holds_alternative<std::string>(*v)) Nudge(std::get<std::string>(*v));
+    result->Success();
+  } else if (m == "recordStart") {
+    const auto* a = std::get_if<EncodableMap>(call.arguments());
+    const auto* k = a ? Get(*a, "kind") : nullptr;
+    bool screen = k && std::holds_alternative<std::string>(*k) && std::get<std::string>(*k) == "screen";
+    int speed = a ? (int)std::clamp<int64_t>(Int(Get(*a, "speed")), 1, 1000) : 1;
+    std::wstring path = VideoPath(screen, speed);
+    if (path.empty()) return result->Success(EncodableValue("Không tạo được thư mục Video\\HocTap13Ngay."));
+    RecordStart(screen, speed, path, OnRecordEvent);
+    result->Success();
+  } else if (m == "recordStop") {
+    RecordStop(false);
+    result->Success();
+  } else if (m == "openVideo") {
+    const auto* a = std::get_if<EncodableMap>(call.arguments());
+    const auto* v = a ? Get(*a, "path") : nullptr;
+    std::wstring p = v && std::holds_alternative<std::string>(*v) ? Wide(std::get<std::string>(*v)) : L"";
+    if (p.size() < 4 || Lower(p.substr(p.size() - 4)) != L".mp4" || GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES)
+      return result->Success(EncodableValue("Không tìm thấy tệp video, có thể bạn đã chuyển hoặc xóa."));
+    if ((INT_PTR)ShellExecuteW(window_, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) return result->Success(EncodableValue("Không mở được video: " + Utf8(p)));
     result->Success();
   } else if (m == "cameraStart") {
     CameraFaceStart(OnFace);
@@ -332,6 +376,21 @@ void NativeBridge::Tick() {
   pending_app_ = id;
   pending_name_ = Utf8(NameOf(p));
   ShowWindowAsync(f, SW_MINIMIZE);
+}
+
+void NativeBridge::OnRecord(LPARAM l) {
+  std::unique_ptr<RecordEvent> e(reinterpret_cast<RecordEvent*>(l));
+  auto kv = [](const char* k, auto v) { return std::pair<const EncodableValue, EncodableValue>(EncodableValue(k), EncodableValue(v)); };
+  switch (e->state) {
+    case RecordEvent::kStarted: return Emit("record", {kv("state", "started")});
+    case RecordEvent::kPreview: return Emit("record", {kv("state", "preview"), kv("w", e->w), kv("h", e->h), kv("rgba", std::move(e->rgba))});
+    case RecordEvent::kError: return Emit("record", {kv("state", "error"), kv("message", e->text)});
+    case RecordEvent::kDone: {
+      EncodableMap m{kv("state", "done"), kv("path", e->text)};
+      if (!e->note.empty()) m.insert(kv("note", e->note));
+      return Emit("record", std::move(m));
+    }
+  }
 }
 
 void NativeBridge::OnCamera(WPARAM w, LPARAM l) {

@@ -13,6 +13,7 @@ import '../core/native.dart';
 import '../core/sync.dart';
 import '../core/time.dart';
 import 'plan.dart';
+import 'record.dart';
 import 'widgets.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -32,6 +33,7 @@ class SettingsPage extends StatelessWidget {
         go(Icons.library_books, 'Gói đề từ sách', app.bank.hasPack ? 'Đã nhập ${app.bank.packCount} bài' : 'Chưa nhập', const PackSettings()),
         if (app.canJudgeHere) go(Icons.terminal, 'Trình biên dịch C++', 'Kiểm tra g++ và hộp cát', const CompilerSettings()),
         go(Icons.videocam_outlined, 'Camera nhắc tập trung', app.camera.value.on ? 'Đã bật, chỉ chạy trong giờ học' : 'Đang tắt (mặc định)', const CameraSettings()),
+        go(Icons.movie_creation_outlined, 'Quay video học', 'Quay camera hoặc màn hình, tua nhanh tới x100', const RecordPage()),
         Section(
           'Thời gian học',
           children: [

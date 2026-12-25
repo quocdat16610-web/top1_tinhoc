@@ -29,7 +29,7 @@ class BlockTile extends StatelessWidget {
     if (b.kind == 'break') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
-        child: Row(children: [const Icon(Icons.coffee, size: 16), const SizedBox(width: 12), Text('${hm(b.start)}–${hm(b.end)}  Nghỉ ${b.minutes} phút', style: Theme.of(context).textTheme.bodySmall)]),
+        child: Row(children: [const Icon(Icons.coffee, size: 16), const SizedBox(width: 12), Flexible(child: Text('${hm(b.start)}–${hm(b.end)}  Nghỉ ${b.minutes} phút', style: Theme.of(context).textTheme.bodySmall))]),
       );
     }
     final (ic, col, name) = stateLook(context, app.stateOf(b));

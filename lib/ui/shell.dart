@@ -7,6 +7,7 @@ import 'learn.dart';
 import 'plan.dart';
 import 'problems.dart';
 import 'settings.dart';
+import 'record.dart';
 import 'widgets.dart';
 
 class Shell extends StatefulWidget {
@@ -62,6 +63,7 @@ class _ShellState extends State<Shell> {
       children: [
         if (app.sync.otherSchedule != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: ScheduleChoice(app)),
         LockBanner(app),
+        RecordBar(app),
         CameraBar(app),
         Expanded(child: page),
       ],
@@ -195,6 +197,14 @@ class TodayPage extends StatelessWidget {
         Text(n >= 1 && n <= app.days ? 'Ngày $n/${app.days} • ${dayLabel(day)}' : dayLabel(day), style: t.headlineSmall),
         if (app.store.loadWarning != null) Note(app.store.loadWarning!, tone: Tone.bad),
         PlanAlerts(app),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Quay video học')), body: const RecordPage()))),
+            icon: const Icon(Icons.movie_creation_outlined),
+            label: const Text('Quay video học'),
+          ),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 10,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show Uint8List;
 import 'package:flutter/widgets.dart';
 
 import 'bank.dart';
@@ -343,6 +344,72 @@ class App extends ChangeNotifier {
     });
   }
 
+  // ---------------------------------------------------------------- Quay video học (chỉ khi người dùng bấm, chỉ lưu trên máy này)
+
+  final record = ValueNotifier<RecordView>(const RecordView());
+  final preview = ValueNotifier<({int w, int h, Uint8List rgba})?>(null);
+  bool get _recCamera => record.value.busy && record.value.kind != 'screen';
+  List<Rec> get recordings => [for (final r in store.get('local', 'rec')?['list'] as List? ?? const []) Rec.from(r as Map)];
+
+  Future<void> recordStart(String kind, int speed) async {
+    if (record.value.busy) return;
+    record.value = RecordView(kind: kind, speed: speed);
+    if (kind != 'screen') {
+      // Nhường camera: chờ phần nhắc tập trung tắt hẳn.
+      await cameraSync();
+      for (var i = 0; i < 50 && (_camBusy || _camLive); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    final err = await native.call<String>('recordStart', {'kind': kind, 'speed': speed}).catchError((Object e) => '$e');
+    if (err != null) _recordEnd(err);
+  }
+
+  Future<void> recordStop() async {
+    final v = record.value;
+    if (!v.busy || v.stopping) return;
+    record.value = RecordView(kind: v.kind, speed: v.speed, since: v.since, stopping: true);
+    final err = await native.call<String>('recordStop').catchError((Object e) => '$e');
+    if (err != null) _recordEnd(err);
+  }
+
+  void _recordEnd(String s) {
+    record.value = const RecordView();
+    preview.value = null;
+    notice.value = s;
+    cameraSync();
+  }
+
+  void _onRecord(Map e) {
+    final v = record.value;
+    switch (e['state']) {
+      case 'started':
+        if (!v.busy || v.stopping) {
+          // Đã bấm dừng trong lúc chuẩn bị (ví dụ lúc Android còn hỏi quyền).
+          native.call<String>('recordStop').catchError((Object _) => null);
+        }
+        if (v.busy) record.value = RecordView(kind: v.kind, speed: v.speed, since: now, stopping: v.stopping);
+      case 'preview':
+        if (v.busy) preview.value = (w: e['w'] as int, h: e['h'] as int, rgba: e['rgba'] as Uint8List);
+      case 'done':
+        final at = v.since ?? now;
+        store.put('local', 'rec', {
+          'list': [
+            {'path': e['path'], 'kind': v.kind ?? 'screen', 'speed': v.speed, 'at': at.millisecondsSinceEpoch, 'secs': now.difference(at).inSeconds},
+            ...recordings.take(29),
+          ],
+        });
+        _recordEnd([if (e['note'] is String) e['note'], 'Đã lưu video.'].join(' '));
+      case 'error':
+        _recordEnd('${e['message']}');
+    }
+  }
+
+  Future<void> openVideo(String path) async {
+    final err = await native.call<String>('openVideo', {'path': path}).catchError((Object e) => '$e');
+    if (err != null) notice.value = err;
+  }
+
   // ---------------------------------------------------------------- Nhắc khi mở ứng dụng giải trí trong giờ học
 
   /// Chỉ ở máy này, chỉ xét các ứng dụng người dùng đã chọn; chỉ nhắc, không khóa.
@@ -425,6 +492,8 @@ class App extends ChangeNotifier {
       case 'face':
         final st = '${e['state']}', c = (e['confidence'] as num?)?.toDouble() ?? 0;
         _face(st, c);
+      case 'record':
+        _onRecord(e);
       case 'cameraError':
         _camOn = _camLive = false;
         cameraSync();
@@ -449,7 +518,7 @@ class App extends ChangeNotifier {
   }
 
   bool get _camPaused => _camPause?.isAfter(now) ?? false;
-  bool get _camWant => _camOn && !_camPaused && studying != null;
+  bool get _camWant => _camOn && !_camPaused && !_recCamera && studying != null;
 
   /// Không tự mở camera khi cửa sổ đang ẩn: người dùng phải thấy thanh báo.
   bool get _visible => const {null, AppLifecycleState.resumed, AppLifecycleState.inactive}.contains(WidgetsBinding.instance.lifecycleState);
@@ -516,6 +585,8 @@ class App extends ChangeNotifier {
       camera.value = const CameraView(false, '', 0);
     } else if (_camPaused) {
       camera.value = CameraView(true, 'Tạm nghỉ tới ${hm(_camPause!)}, camera đang tắt', 0, paused: true);
+    } else if (_recCamera) {
+      camera.value = const CameraView(true, 'Đang quay video bằng camera nên tạm không nhắc', 0);
     } else if (!_camLive) {
       camera.value = const CameraView(true, 'Chờ tới giờ học C++ hoặc giải thuật, camera đang tắt', 0);
     } else if (!v.live) {
@@ -553,6 +624,17 @@ class App extends ChangeNotifier {
       notice.value = 'Nhắc nhẹ: bạn vẫn đang học chứ? (camera không chắc chắn, bỏ qua nếu bạn đang viết ra giấy)';
     }
   }
+}
+
+class RecordView {
+  const RecordView({this.kind, this.speed = 1, this.since, this.stopping = false});
+
+  /// null: không quay. [since] null: đang chuẩn bị (hoặc chờ cấp quyền).
+  final String? kind;
+  final int speed;
+  final DateTime? since;
+  final bool stopping;
+  bool get busy => kind != null;
 }
 
 class CameraView {

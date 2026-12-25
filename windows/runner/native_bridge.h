@@ -13,6 +13,7 @@
 class NativeBridge {
  public:
   static constexpr UINT kCameraMessage = WM_APP + 13;
+  static constexpr UINT kRecordMessage = WM_APP + 14;
   static constexpr UINT_PTR kTimer = 0x4854;
 
   NativeBridge(flutter::BinaryMessenger* messenger, HWND window);
@@ -20,6 +21,7 @@ class NativeBridge {
   void Tick();
   void Nudge(const std::string& text);
   void OnCamera(WPARAM w, LPARAM l);
+  void OnRecord(LPARAM l);
 
  private:
   struct Deadline {

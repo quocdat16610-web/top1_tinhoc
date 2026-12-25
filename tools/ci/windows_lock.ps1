@@ -1,5 +1,6 @@
 ﻿# Thử khóa trên Windows thật: cửa sổ của ứng dụng bị khóa phải tự thu nhỏ, ứng dụng khác thì không.
 $ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class W {
@@ -13,6 +14,9 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
   public static IntPtr Find(string exe) {
     IntPtr r = IntPtr.Zero;
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
@@ -63,5 +67,34 @@ for ($i = 0; $i -lt 48; $i++) { Start-Sleep 2; if ([IO.File]::ReadAllText("$dir\
 Start-Sleep 1; Snap '2_nhac'
 Check 'chơi quá 1 phút trong giờ học thì ghi nhận và nhắc' ([IO.File]::ReadAllText("$dir\du_lieu.json") -match '"play"')
 Check 'chỉ nhắc, không thu nhỏ' (-not [W]::IsIconic($h))
+
+# Quay video: bấm nút thật qua UI Automation rồi đọc lại tệp MP4.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+function Look($name) {
+  $c = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, $name
+  $A::FromHandle([W]::Find('hoctap13')).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
+}
+function Tap($name) {
+  [W]::Front([W]::Find('hoctap13'))
+  for ($i = 0; $i -lt 10; $i++) {
+    $e = Look $name
+    if ($e) { $r = $e.Current.BoundingRectangle; [W]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep 1; return }
+    Start-Sleep 1
+  }
+  Write-Host "      không thấy nút: $name"
+}
+$vid = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'HocTap13Ngay'
+function Quay($name, $speed, $tail, $sec, $lim) {
+  Tap 'Màn hình'; Tap $speed; Tap 'Bắt đầu quay'; Start-Sleep $sec; Snap "quay_$tail"; Tap 'Dừng quay'; Start-Sleep 4
+  $f = Get-ChildItem "$vid\*_$tail.mp4" -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if ($f) { Copy-Item $f.FullName "anh\$tail.mp4"; $r = python tools\ci\mp4.py "anh\$tail.mp4" @lim 2>&1 | Select-Object -Last 1; Check "${name}: $r" ($LASTEXITCODE -eq 0) }
+  else { Snap "loi_$tail"; Check "${name}: không có tệp" $false }
+}
+Tap 'Quay video học'
+Quay 'quay màn hình' 'Bình thường' 'manhinh_x1' 10 @(8, 20, 40, 320)
+Quay 'quay màn hình x100' 'Tua nhanh x100' 'manhinh_x100' 30 @(0.2, 0.6, 7, 18)
+Tap 'Camera'; Tap 'Bắt đầu quay'; Start-Sleep 4; Snap 'quay_camera'
+Check 'máy không có camera thì báo lỗi, không tạo tệp' ((Look 'Bắt đầu quay') -and -not (Get-ChildItem "$vid\*_camera_*" -ErrorAction SilentlyContinue))
 Stop-Process $p
 exit $bad

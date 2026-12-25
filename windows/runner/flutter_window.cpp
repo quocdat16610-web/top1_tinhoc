@@ -67,6 +67,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     bridge_->Tick();
     return 0;
   }
+  if (bridge_ && message == NativeBridge::kRecordMessage) {
+    bridge_->OnRecord(lparam);
+    return 0;
+  }
   if (bridge_ && message == NativeBridge::kCameraMessage) {
     bridge_->OnCamera(wparam, lparam);
     return 0;

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/rendering.dart';
@@ -17,7 +18,8 @@ class FakeNative extends Native {
   final ev = StreamController<Map>.broadcast(sync: true);
   bool live = false;
   String? error, front;
-  final nudges = <String>[];
+  final nudges = <String>[], calls = <String>[];
+  bool? liveAtRecord;
   Completer<void>? hold;
   @override
   Stream<Map> get events => ev.stream;
@@ -31,6 +33,8 @@ class FakeNative extends Native {
       live = true;
     }
     if (m == 'cameraStop') live = false;
+    if (m.startsWith('record') || m == 'openVideo') calls.add('$m ${a ?? ''}'.trim());
+    if (m == 'recordStart') liveAtRecord = live;
     if (m == 'front') return front as T?;
     if (m == 'nudge') nudges.add('${a!['text']}');
     return null;
@@ -165,6 +169,83 @@ void main() {
     }
     await r.app.cameraSync();
     expect(r.native.live, isTrue);
+  });
+
+  test('quay camera: nhường camera, lưu danh sách trên máy, rồi nhắc tập trung chạy lại', () async {
+    final r = await rig();
+    await r.app.cameraOn();
+    expect(r.native.live, isTrue);
+    await r.app.recordStart('cam', 100);
+    expect(r.native.liveAtRecord, isFalse, reason: 'camera phải rảnh trước khi quay');
+    expect(r.native.calls, ['recordStart {kind: cam, speed: 100}']);
+    r.native.ev.add({'t': 'record', 'state': 'started'});
+    r.t = r.t.add(const Duration(minutes: 50));
+    await r.app.cameraSync();
+    expect((r.native.live, r.app.record.value.since != null), (false, true));
+    await r.app.recordStart('screen', 1);
+    expect(r.native.calls.length, 1, reason: 'đang quay thì không quay chồng');
+    await r.app.recordStop();
+    expect(r.app.record.value.stopping, isTrue);
+    r.native.ev.add({'t': 'record', 'state': 'done', 'path': '/v/a.mp4'});
+    await r.app.cameraSync();
+    expect((r.app.record.value.busy, r.native.live), (false, true));
+    expect(r.app.recordings.single, {'path': '/v/a.mp4', 'kind': 'cam', 'speed': 100, 'at': DateTime(2027, 1, 4, 8).millisecondsSinceEpoch, 'secs': 3000});
+    expect(r.store.export().containsKey('local'), isFalse);
+  });
+
+  test('quay: báo lỗi, và bấm dừng khi còn đang chuẩn bị', () async {
+    final r = await rig();
+    await r.app.recordStart('screen', 1);
+    r.native.ev.add({'t': 'record', 'state': 'error', 'message': 'thiếu'});
+    expect((r.app.record.value.busy, r.notes.last), (false, 'thiếu'));
+    expect(r.app.recordings, isEmpty);
+    await r.app.recordStart('screen', 1);
+    await r.app.recordStop();
+    r.native.calls.clear();
+    r.native.ev.add({'t': 'record', 'state': 'started'});
+    expect(r.native.calls, ['recordStop']);
+  });
+
+  testWidgets('trang quay video: chữ lớn, màn nhỏ, xem trước, dừng', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.view.physicalSize = const Size(360, 1500);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final r = Rig();
+    await t.runAsync(r.app.bank.load);
+    await t.runAsync(r.app.init);
+    await t.pumpWidget(StudyApp(r.app));
+    await t.pump();
+    await t.tap(find.text('Quay video học'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('dài 00:36'), findsOneWidget);
+    await t.tap(find.text('Bắt đầu quay'));
+    await t.pump();
+    r.native.ev.add({'t': 'record', 'state': 'started'});
+    await t.pump();
+    await t.runAsync(() async {
+      r.native.ev.add({'t': 'record', 'state': 'preview', 'w': 2, 'h': 2, 'rgba': Uint8List(16)});
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    r.t = r.t.add(const Duration(minutes: 5));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(RawImage), findsWidgets);
+    expect(find.text('Đang quay camera 05:00 • video x100 dài 00:03'), findsOneWidget);
+    await t.tap(find.text('Dừng quay'));
+    await t.pump();
+    expect(find.text('Đang lưu…'), findsOneWidget);
+    r.native.ev.add({'t': 'record', 'state': 'done', 'path': '/v/a.mp4'});
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Mở'), 200, scrollable: find.byType(Scrollable).last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mở'));
+    expect(r.native.calls.last, 'openVideo {path: /v/a.mp4}');
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async => r.app.dispose());
   });
 
   test('nhắc một lần mỗi lần chơi, chỉ trong giờ học và với ứng dụng đã chọn', () async {

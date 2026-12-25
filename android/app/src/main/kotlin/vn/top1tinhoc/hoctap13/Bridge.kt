@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -27,7 +28,9 @@ object Bridge {
     private const val REQ_OTHER = 42
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
-    private var pendingCamera: MethodChannel.Result? = null
+    const val REQ_SCREEN = 43
+    private var pendingCamera: ((Boolean) -> Unit)? = null
+    private var pendingScreen: ((Int, Intent?) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     var activity: Activity? = null
 
@@ -75,16 +78,42 @@ object Bridge {
                 r.success(null)
             }
             "cameraStart" -> {
-                val a = activity
-                if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    r.success(FaceCamera.start(c))
-                } else if (a == null) {
-                    r.success("Hãy mở ứng dụng để cấp quyền camera.")
+                withCamera(c, r) { FaceCamera.start(c) }
+            }
+            "recordStart" -> {
+                val kind = call.argument<String>("kind") ?: ""
+                val speed = call.argument<Int>("speed") ?: 1
+                if (kind == "screen") {
+                    val a = activity ?: return r.success("Hãy mở ứng dụng rồi thử lại.")
+                    pendingScreen?.invoke(Activity.RESULT_CANCELED, null)
+                    // Android luôn tự hỏi người dùng trước khi cho quay màn hình.
+                    pendingScreen = { code, data ->
+                        if (code == Activity.RESULT_OK && data != null) {
+                            RecordService.start(c, kind, speed, code, data)
+                            r.success(null)
+                        } else {
+                            r.success("Bạn chưa cho phép quay màn hình.")
+                        }
+                    }
+                    @Suppress("DEPRECATION")
+                    a.startActivityForResult(c.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), REQ_SCREEN)
                 } else {
-                    pendingCamera?.success("Đã hủy.")
-                    pendingCamera = r
-                    a.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+                    withCamera(c, r) { RecordService.start(c, kind, speed); null }
                 }
+            }
+            "recordStop" -> {
+                RecordService.stop()
+                r.success(null)
+            }
+            "openVideo" -> {
+                val u = Uri.parse(call.argument<String>("path") ?: "")
+                val a = activity
+                r.success(
+                    if (u.scheme != "content" || a == null) "Hãy mở video bằng ứng dụng Tệp: ${u.path}" else try {
+                        a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        null
+                    } catch (_: Exception) { "Không mở được video. Hãy xem trong Thư viện ảnh, thư mục HocTap13Ngay." },
+                )
             }
             "cameraStop" -> {
                 FaceCamera.stop(null)
@@ -94,11 +123,25 @@ object Bridge {
         }
     }
 
+    /** Chạy [go] khi có quyền camera; trả về null hoặc lời báo lỗi cho Dart. */
+    private fun withCamera(c: Context, r: MethodChannel.Result, go: () -> String?) {
+        if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return r.success(go())
+        val a = activity ?: return r.success("Hãy mở ứng dụng để cấp quyền camera.")
+        pendingCamera?.invoke(false)
+        pendingCamera = { ok -> r.success(if (ok) go() else "Bạn chưa cấp quyền camera.") }
+        a.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+    }
+
     fun cameraPermission(ok: Boolean) {
-        val r = pendingCamera ?: return
+        val f = pendingCamera ?: return
         pendingCamera = null
-        val a = activity
-        r.success(if (ok && a != null) FaceCamera.start(a.applicationContext) else "Bạn chưa cấp quyền camera.")
+        f(ok)
+    }
+
+    fun screenResult(code: Int, data: Intent?) {
+        val f = pendingScreen ?: return
+        pendingScreen = null
+        f(code, data)
     }
 
     private val callApps = listOf(

@@ -46,5 +46,24 @@ open; expect "giờ học, khóa tắt: không phủ màn hình" không
 for i in $(seq 24); do nhac && break; sleep 5; done
 adb exec-out screencap -p > anh/nhac.png
 nhac && echo "ĐẠT   chơi quá 1 phút trong giờ học thì nhắc" || { echo "HỎNG  không thấy thông báo nhắc"; fail=1; }
+# Quay video: màn hình bình thường, màn hình x100, camera x10. Đọc lại tệp MP4 để kiểm tra.
+adb shell appops set $P PROJECT_MEDIA allow; adb shell pm grant $P android.permission.CAMERA
+V=/sdcard/Movies/HocTap13Ngay; cham() { python3 tools/ci/cham.py "$@"; }
+quay() { # mô tả, loại, tốc độ, đuôi tệp, giây quay, giới hạn cho mp4.py
+  local d=$1 kind=$2 sp=$3 tail=$4 s=$5; shift 5
+  cham "$kind" && cham "$sp" && cham "Bắt đầu quay"
+  sleep 1; adb exec-out screencap -p > anh/quay_$tail.png
+  adb shell dumpsys window | grep -q "mCurrentFocus.*MediaProjectionPermission" && cham "Start now" "Start" "Start recording"
+  sleep "$s"; adb exec-out screencap -p > anh/quay_${tail}_dang.png
+  adb shell am startservice -n $P/.RecordService -a dung >/dev/null; sleep 5
+  local f=$(adb shell "ls -t $V/*_$tail.mp4 2>/dev/null | head -1" | tr -d '\r')
+  [ -n "$f" ] && adb pull "$f" anh/$tail.mp4 >/dev/null
+  if r=$(python3 tools/ci/mp4.py anh/$tail.mp4 "$@" 2>&1); then echo "ĐẠT   $d: $r"; else echo "HỎNG  $d: $(echo "$r" | tail -1)"; fail=1; fi
+}
+adb shell am start -W -n $P/.MainActivity; sleep 5; cham "Quay video học"
+quay "quay màn hình" "Màn hình" "Bình thường" manhinh_x1 12 9 25 20 900
+quay "quay màn hình x100" "Màn hình" "Tua nhanh x100" manhinh_x100 40 0.2 0.8 6 24
+quay "quay camera x10" "Camera sau" "Tua nhanh x10" camera_x10 20 1 4 20 120
+adb exec-out screencap -p > anh/quay_xong.png
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $P" -A12 | grep -v "shell-initiated crash" | head -60 > anh/loi.txt; cat anh/loi.txt
 exit $fail

@@ -23,12 +23,15 @@ apply_standard_settings(${BINARY_NAME})
 target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 
 # C++/WinRT cần ngoại lệ nên phần camera là thư viện riêng, không dùng _HAS_EXCEPTIONS=0.
-add_library(camera_face STATIC "camera_face.cpp")
+add_library(camera_face STATIC "camera_face.cpp" "recorder.cpp")
 target_compile_features(camera_face PRIVATE cxx_std_20)
 target_compile_options(camera_face PRIVATE /W3 /EHsc /utf-8 /bigobj)
 target_compile_definitions(camera_face PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(camera_face PUBLIC windowsapp.lib)
 target_link_libraries(${BINARY_NAME} PRIVATE camera_face)
+# Windows bản N không có Media Foundation: chỉ nạp khi thật sự quay video.
+target_link_libraries(${BINARY_NAME} PRIVATE delayimp.lib)
+target_link_options(${BINARY_NAME} PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
