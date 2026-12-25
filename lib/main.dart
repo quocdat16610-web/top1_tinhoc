@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -37,6 +38,7 @@ class StudyApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Học Tập 13 Ngày',
         debugShowCheckedModeBanner: false,
+        builder: (_, child) => ActivityWatch(app: app, child: child!),
         theme: theme(Brightness.light),
         darkTheme: theme(Brightness.dark),
         locale: const Locale('vi'),
@@ -46,4 +48,42 @@ class StudyApp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Báo cho [App] biết người dùng vừa gõ, bấm hay cuộn. Chỉ ghi nhận "có thao tác", không ghi nội dung.
+class ActivityWatch extends StatefulWidget {
+  const ActivityWatch({super.key, required this.app, required this.child});
+  final App app;
+  final Widget child;
+  @override
+  State<ActivityWatch> createState() => _ActivityWatchState();
+}
+
+class _ActivityWatchState extends State<ActivityWatch> {
+  bool _key(KeyEvent _) {
+    widget.app.active();
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_key);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) => widget.app.active(),
+    onPointerMove: (_) => widget.app.active(),
+    onPointerSignal: (_) => widget.app.active(),
+    onPointerPanZoomUpdate: (_) => widget.app.active(),
+    child: widget.child,
+  );
 }

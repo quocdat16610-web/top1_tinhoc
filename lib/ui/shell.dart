@@ -151,12 +151,27 @@ class CameraBar extends StatelessWidget {
         ? const SizedBox.shrink()
         : Material(
             color: Theme.of(c).colorScheme.secondaryContainer,
-            child: ListTile(
-              dense: true,
-              leading: const Icon(Icons.videocam),
-              title: Text('Camera đang bật • ${v.text}${v.confidence > 0 ? ' (độ tin cậy ${(v.confidence * 100).round()}%)' : ''}'),
-              subtitle: const Text('Xử lý trên máy, không lưu hay gửi hình'),
-              trailing: FilledButton(onPressed: app.cameraOff, child: const Text('Tắt camera')),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Icon(v.live ? Icons.videocam : Icons.videocam_off_outlined, size: 20),
+                  Text(v.live ? 'Camera đang bật • ${v.text}${v.confidence > 0 ? ' (độ tin cậy ${(v.confidence * 100).round()}%)' : ''}' : 'Nhắc tập trung • ${v.text}'),
+                  if (v.paused)
+                    OutlinedButton(onPressed: app.cameraResume, child: const Text('Nhắc lại từ bây giờ'))
+                  else if (v.live)
+                    MenuAnchor(
+                      builder: (_, m, _) => OutlinedButton(onPressed: () => m.isOpen ? m.close() : m.open(), child: const Text('Đang viết ra giấy / bận việc khác')),
+                      menuChildren: [
+                        for (final n in const [15, 30]) MenuItemButton(onPressed: () => app.cameraPause(n), child: Text('Tạm nghỉ $n phút')),
+                      ],
+                    ),
+                  FilledButton(onPressed: app.cameraOff, child: Text(v.live ? 'Tắt camera' : 'Tắt nhắc')),
+                ],
+              ),
             ),
           ),
   );

@@ -3,7 +3,7 @@
 [Setup]
 AppId={{8C1C5B0E-7B0B-4C55-9A53-13A7D0C0F013}
 AppName=Học Tập 13 Ngày
-AppVersion=1.0.1
+AppVersion=1.0.2
 AppPublisher=top1_tinhoc
 DefaultDirName={localappdata}\Programs\HocTap13Ngay
 DisableProgramGroupPage=yes

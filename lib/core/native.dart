@@ -15,6 +15,8 @@ class Native {
   Stream<Map> get events => _ev.stream;
   static bool get supported => Platform.isAndroid || Platform.isWindows;
 
+  bool get hasCamera => supported;
+
   Future<T?> call<T>(String m, [Map<String, Object?>? a]) async {
     if (!supported) return null;
     try {

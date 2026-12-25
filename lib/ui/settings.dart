@@ -31,7 +31,7 @@ class SettingsPage extends StatelessWidget {
         go(Icons.sync, 'Ghép nối điện thoại và máy tính', app.sync.status, const PairSettings()),
         go(Icons.library_books, 'Gói đề từ sách', app.bank.hasPack ? 'Đã nhập ${app.bank.packCount} bài' : 'Chưa nhập', const PackSettings()),
         if (app.canJudgeHere) go(Icons.terminal, 'Trình biên dịch C++', 'Kiểm tra g++ và hộp cát', const CompilerSettings()),
-        go(Icons.videocam_outlined, 'Camera nhắc tập trung', app.camera.value.on ? 'Đang bật' : 'Đang tắt (mặc định)', const CameraSettings()),
+        go(Icons.videocam_outlined, 'Camera nhắc tập trung', app.camera.value.on ? 'Đã bật, chỉ chạy trong giờ học' : 'Đang tắt (mặc định)', const CameraSettings()),
         Section(
           'Thời gian học',
           children: [
@@ -225,7 +225,8 @@ class CameraSettings extends StatelessWidget {
         children: [
           const Text('Camera chỉ kiểm tra có khuôn mặt hướng về máy hay không. Hình được xử lý trong bộ nhớ của máy này rồi bỏ ngay: không lưu, không gửi, không nhận ra bạn là ai, không đoán cảm xúc.'),
           const Note('Kết quả không chắc chắn: cúi xuống viết, ngồi nghiêng hay thiếu sáng đều có thể bị tính là "không thấy mặt". Vì vậy camera chỉ nhắc nhẹ, không bao giờ khóa ứng dụng hay trừ tiến độ.'),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Bật camera ngay bây giờ'), subtitle: const Text('Luôn có nút "Tắt camera" ở đầu màn hình khi đang bật'), value: v.on, onChanged: Native.supported ? (x) => x ? app.cameraOn() : app.cameraOff() : null),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Nhắc tập trung bằng camera'), subtitle: const Text('Camera tự mở khi tới giờ học C++ hoặc giải thuật, tự tắt khi xong bài, giờ guitar, giờ nghỉ và ngoài lịch. Đầu màn hình luôn có thanh báo và nút tắt.'), value: v.on, onChanged: app.native.hasCamera ? (x) => x ? app.cameraOn() : app.cameraOff() : null),
+          const Text('Gõ phím, bấm hay cuộn trong ứng dụng được tính là đang học. Mỗi lần vắng mặt chỉ nhắc một lần.'),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Hiện nút bật nhanh ở trang Hôm nay'), value: app.local['camAsk'] == true, onChanged: (x) => app.setLocal({'camAsk': x})),
           const SizedBox(height: 8),
           NumField('Nhắc sau', app.local['camRemind'] as int? ?? 120, (x) => app.setLocal({'camRemind': x}), min: 30, max: 1800, suffix: 'giây'),

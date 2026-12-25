@@ -7,7 +7,8 @@ Chạy:          py thu_camera.py              nhắc sau 10 giây không thấy
 Thoát: bấm Q hoặc Esc trong cửa sổ, hoặc Ctrl+C.
 
 Giống app Windows: mỗi giây xét một khung hình; "thấy mặt" nếu có mặt trong ít nhất
-1 trên 5 khung gần nhất; hết mặt đủ lâu thì nhắc, rồi đếm lại từ đầu.
+1 trên 5 khung gần nhất; hết mặt đủ lâu thì nhắc một lần, thấy mặt lại mới tính lần vắng mới.
+Tệp này không biết lịch học và không tính thao tác gõ, bấm như app.
 Khác app: ở đây OpenCV nhận diện, còn app dùng bộ của Windows hoặc Android, nên độ
 nhạy không giống hệt. Hình chỉ nằm trong bộ nhớ: không lưu, không gửi.
 """
@@ -32,6 +33,7 @@ class NhacTapTrung:
         self.giay_nhac = giay_nhac
         self.lich_su = []
         self.vang_tu = None
+        self.da_nhac = False
 
     def xet(self, co_mat, t):
         """Trả về (thấy mặt?, độ tin cậy %, số giây vắng, có nhắc không)."""
@@ -39,13 +41,13 @@ class NhacTapTrung:
         n = sum(self.lich_su)
         if n:
             self.vang_tu = None
+            self.da_nhac = False
             return True, n * 20, 0, False
         if self.vang_tu is None:
             self.vang_tu = t
         vang = t - self.vang_tu
-        nhac = vang >= self.giay_nhac
-        if nhac:
-            self.vang_tu = t
+        nhac = not self.da_nhac and vang >= self.giay_nhac
+        self.da_nhac = self.da_nhac or nhac
         return False, 0, vang, nhac
 
 

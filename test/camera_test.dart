@@ -1,0 +1,220 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hoctap13/core/app.dart';
+import 'package:hoctap13/core/bank.dart';
+import 'package:hoctap13/core/judge.dart';
+import 'package:hoctap13/core/native.dart';
+import 'package:hoctap13/core/store.dart';
+import 'package:hoctap13/core/sync.dart';
+import 'package:hoctap13/main.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeNative extends Native {
+  final ev = StreamController<Map>.broadcast(sync: true);
+  bool live = false;
+  String? error;
+  Completer<void>? hold;
+  @override
+  Stream<Map> get events => ev.stream;
+  @override
+  bool get hasCamera => true;
+  @override
+  Future<T?> call<T>(String m, [Map<String, Object?>? a]) async {
+    if (m == 'cameraStart') {
+      await hold?.future;
+      if (error != null) return error as T;
+      live = true;
+    }
+    if (m == 'cameraStop') live = false;
+    return null;
+  }
+}
+
+class Rig {
+  Rig() {
+    store.put('settings', 'main', {'start': '2027-01-04'});
+    block('problem', 8, 9, '1');
+    block('break', 9, 10);
+    block('guitar', 10, 11, '2027-01-04');
+    block('lesson', 11, 12, '1');
+    app = App(store: store, bank: Bank(store, null), sync: SyncService(store, isHost: true), sandbox: NoSandbox(), native: native, clock: () => t);
+    app.notice.addListener(() {
+      if (app.notice.value != null) notes.add(app.notice.value!);
+      app.notice.value = null;
+    });
+  }
+  final store = Store(), native = FakeNative(), notes = <String>[];
+  late final App app;
+  DateTime t = DateTime(2027, 1, 4, 8);
+  void block(String k, int a, int b, [String ref = '']) => store.put('block', '$k$a', {
+    'kind': k, 'ref': ref, 'title': k, 's': DateTime(2027, 1, 4, a).millisecondsSinceEpoch, 'e': DateTime(2027, 1, 4, b).millisecondsSinceEpoch, //
+  });
+  void at(int h, [int m = 0]) => t = DateTime(2027, 1, 4, h, m);
+
+  /// Mỗi giây một khung hình, như phần mã gốc.
+  void frames(int s, {bool face = false}) {
+    for (var i = 0; i < s; i++) {
+      t = t.add(const Duration(seconds: 1));
+      native.ev.add({'t': 'face', 'state': face ? 'face' : 'none', 'confidence': face ? 1.0 : 0.0});
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  Future<Rig> rig() async {
+    final r = Rig();
+    await r.app.init();
+    addTearDown(r.app.dispose);
+    return r;
+  }
+
+  test('camera chỉ chạy trong giờ C++ hoặc giải thuật', () async {
+    final r = await rig();
+    await r.app.cameraSync();
+    expect(r.native.live, isFalse, reason: 'mặc định tắt');
+    r.at(7);
+    await r.app.cameraOn();
+    expect((r.native.live, r.app.camera.value.on), (false, true), reason: 'ngoài lịch');
+    for (final (h, want) in [(8, true), (9, false), (10, false), (11, true), (12, false)]) {
+      r.at(h);
+      await r.app.cameraSync();
+      expect((h, r.native.live, r.app.camera.value.live), (h, want, want));
+      r.frames(want ? 0 : 300);
+    }
+    expect(r.notes, isEmpty);
+    r.at(11, 5);
+    await r.app.cameraSync();
+    await r.app.cameraOff();
+    expect((r.native.live, r.app.camera.value.on), (false, false));
+    await r.app.cameraSync();
+    expect(r.native.live, isFalse, reason: 'đã tắt thì không tự bật lại');
+  });
+
+  test('mỗi lần vắng nhắc một lần, thao tác tính là đang học', () async {
+    final r = await rig();
+    await r.app.cameraOn();
+    r.frames(119);
+    expect(r.notes, isEmpty);
+    r.frames(600);
+    expect(r.notes.length, 1);
+    r.frames(1, face: true);
+    r.frames(125);
+    expect(r.notes.length, 2);
+    r.frames(1, face: true);
+    for (var i = 0; i < 6; i++) {
+      r.frames(100);
+      r.app.active();
+    }
+    expect(r.notes.length, 2);
+  });
+
+  test('tạm nghỉ tắt camera, hết giờ nghỉ tự chạy lại', () async {
+    final r = await rig();
+    await r.app.cameraOn();
+    await r.app.cameraPause(15);
+    expect((r.native.live, r.app.camera.value.paused), (false, true));
+    r.frames(300);
+    expect(r.notes, isEmpty);
+    r.at(8, 16);
+    await r.app.cameraSync();
+    expect(r.native.live, isTrue);
+    await r.app.cameraPause(30);
+    await r.app.cameraResume();
+    expect(r.native.live, isTrue);
+  });
+
+  test('lỗi camera, và bấm tắt trong lúc camera đang mở', () async {
+    final r = await rig();
+    r.native.error = 'bận';
+    await r.app.cameraOn();
+    expect((r.app.camera.value.on, r.notes.length), (false, 1));
+    r.native.error = null;
+    r.native.hold = Completer();
+    final f = r.app.cameraOn();
+    await r.app.cameraOff();
+    r.native.hold!.complete();
+    await f;
+    expect((r.native.live, r.app.camera.value.on), (false, false));
+    r.native.hold = null;
+    await r.app.cameraOn();
+    r.native.ev.add({'t': 'cameraError', 'message': 'x'});
+    expect(r.app.camera.value.on, isFalse);
+  });
+
+  test('không tự mở camera khi cửa sổ đang ẩn', () async {
+    final r = await rig();
+    final b = TestWidgetsFlutterBinding.instance;
+    r.at(7);
+    await r.app.cameraOn();
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden]) {
+      b.handleAppLifecycleStateChanged(s);
+    }
+    r.at(8);
+    await r.app.cameraSync();
+    expect(r.native.live, isFalse);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      b.handleAppLifecycleStateChanged(s);
+    }
+    await r.app.cameraSync();
+    expect(r.native.live, isTrue);
+  });
+
+  testWidgets('thanh camera: chữ lớn, màn nhỏ, tạm nghỉ; gõ bàn phím ảo tính là đang học', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.view.physicalSize = const Size(360, 780);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final r = Rig();
+    await t.runAsync(r.app.bank.load);
+    await t.runAsync(r.app.init);
+    await t.pumpWidget(RepaintBoundary(child: StudyApp(r.app)));
+    await r.app.cameraOn();
+    await t.pump();
+    expect(find.text('Tắt camera'), findsOneWidget);
+    if (Platform.environment['SHOT'] case final String d) {
+      await t.runAsync(() async {
+        final i = await (t.firstRenderObject(find.byType(RepaintBoundary)) as RenderRepaintBoundary).toImage();
+        File('$d/camera.png').writeAsBytesSync((await i.toByteData(format: ImageByteFormat.png))!.buffer.asUint8List());
+      });
+    }
+    await t.tap(find.text('Đang viết ra giấy / bận việc khác'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tạm nghỉ 30 phút'));
+    await t.pumpAndSettle();
+    expect(r.native.live, isFalse);
+    expect(find.textContaining('Tạm nghỉ tới 08:30'), findsOneWidget);
+    await t.tap(find.text('Nhắc lại từ bây giờ'));
+    await t.pumpAndSettle();
+    expect(r.native.live, isTrue);
+    expect(t.takeException(), isNull);
+    // Chạm vào màn hình
+    r.frames(100);
+    await t.tapAt(const Offset(180, 600));
+    r.frames(100);
+    expect(r.notes, isEmpty);
+    await t.pumpWidget(const SizedBox());
+    // Ô nhập có thật, nhận chữ qua bàn phím ảo
+    final c = TextEditingController();
+    addTearDown(c.dispose);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TextField(controller: c, autofocus: true))));
+    await t.pump();
+    r.app.active();
+    for (var i = 0; i < 5; i++) {
+      r.frames(100);
+      t.testTextInput.enterText('int a$i;');
+      await t.pump();
+    }
+    expect(c.text, 'int a4;');
+    expect(r.notes, isEmpty);
+    r.frames(130);
+    expect(r.notes.length, 1);
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async => r.app.dispose());
+  });
+}

@@ -51,7 +51,10 @@ class App extends ChangeNotifier {
     _subs.add(native.events.listen(_onNative));
     _subs.add(sync.messages.listen(_onMessage));
     await sync.start();
-    _tick = Timer.periodic(const Duration(seconds: 5), (_) => _pushFocus());
+    _tick = Timer.periodic(const Duration(seconds: 5), (_) {
+      _pushFocus();
+      cameraSync();
+    });
     _pushFocus();
   }
 
@@ -71,6 +74,7 @@ class App extends ChangeNotifier {
   void _onStore() {
     _cache = null;
     _pushFocus();
+    cameraSync();
     notifyListeners();
   }
 
@@ -362,50 +366,140 @@ class App extends ChangeNotifier {
         final st = '${e['state']}', c = (e['confidence'] as num?)?.toDouble() ?? 0;
         _face(st, c);
       case 'cameraError':
-        camera.value = const CameraView(false, '', 0);
+        _camOn = _camLive = false;
+        cameraSync();
         notice.value = 'Đã tắt camera: ${e['message']}';
     }
   }
 
   // ---------------------------------------------------------------- Camera (mặc định tắt)
 
-  DateTime? _awaySince;
+  /// Người dùng đã bật tính năng. Camera thật chỉ chạy khi [_camWant] đúng.
+  bool _camOn = false, _camLive = false, _camBusy = false, _reminded = false;
+  DateTime? _camPause, _awaySince;
+  TextEditingValue? _typed;
+
+  /// Việc C++ hoặc giải thuật đang tới giờ và chưa xong (không tính guitar, giờ nghỉ).
+  Block? get studying {
+    final t = now;
+    for (final b in blocks) {
+      if (const {'problem', 'lesson', 'quiz'}.contains(b.kind) && !b.start.isAfter(t) && b.end.isAfter(t) && !isDone(b)) return b;
+    }
+    return null;
+  }
+
+  bool get _camPaused => _camPause?.isAfter(now) ?? false;
+  bool get _camWant => _camOn && !_camPaused && studying != null;
+
+  /// Không tự mở camera khi cửa sổ đang ẩn: người dùng phải thấy thanh báo.
+  bool get _visible => const {null, AppLifecycleState.resumed, AppLifecycleState.inactive}.contains(WidgetsBinding.instance.lifecycleState);
+
   Future<void> cameraOn() async {
-    final err = await native.call<String>('cameraStart').catchError((Object e) => '$e');
-    if (!Native.supported || err != null) {
-      notice.value = err == null ? 'Thiết bị này không hỗ trợ.' : 'Không bật được camera: $err';
+    if (!native.hasCamera) {
+      notice.value = 'Thiết bị này không hỗ trợ.';
       return;
     }
-    _awaySince = null;
-    camera.value = const CameraView(true, 'Đang khởi động…', 0);
+    _camOn = true;
+    _camPause = null;
+    await cameraSync();
   }
 
   Future<void> cameraOff() async {
-    camera.value = const CameraView(false, '', 0);
-    await native.call<void>('cameraStop').catchError((Object _) {});
+    _camOn = false;
+    _camPause = null;
+    await cameraSync();
+  }
+
+  /// Tạm ngừng (tắt hẳn camera) khi viết ra giấy hoặc bận việc khác.
+  Future<void> cameraPause(int minutes) async {
+    _camPause = now.add(Duration(minutes: minutes));
+    await cameraSync();
+  }
+
+  Future<void> cameraResume() async {
+    _camPause = null;
+    await cameraSync();
+  }
+
+  /// Bật hoặc tắt camera thật cho khớp với giờ học; gọi định kỳ và mỗi khi trạng thái đổi.
+  Future<void> cameraSync() async {
+    if (!_camOn && !_camLive && !camera.value.on) return;
+    _showCamera();
+    if (_camBusy) return;
+    _camBusy = true;
+    try {
+      while (_camWant != _camLive) {
+        if (_camLive) {
+          _camLive = false;
+          await native.call<void>('cameraStop').catchError((Object _) {});
+        } else {
+          if (!_visible) break;
+          _awaySince = null;
+          _reminded = false;
+          _camLive = true;
+          final err = await native.call<String>('cameraStart').catchError((Object e) => '$e');
+          if (err != null) {
+            _camLive = _camOn = false;
+            notice.value = 'Không bật được camera: $err';
+          }
+        }
+        _showCamera();
+      }
+    } finally {
+      _camBusy = false;
+    }
+  }
+
+  void _showCamera() {
+    final v = camera.value;
+    if (!_camOn) {
+      camera.value = const CameraView(false, '', 0);
+    } else if (_camPaused) {
+      camera.value = CameraView(true, 'Tạm nghỉ tới ${hm(_camPause!)}, camera đang tắt', 0, paused: true);
+    } else if (!_camLive) {
+      camera.value = const CameraView(true, 'Chờ tới giờ học C++ hoặc giải thuật, camera đang tắt', 0);
+    } else if (!v.live) {
+      camera.value = const CameraView(true, 'Đang khởi động…', 0, live: true);
+    }
+  }
+
+  /// Gõ, bấm hay cuộn trong ứng dụng cũng là đang học, không cần thấy mặt.
+  void active() {
+    _awaySince = null;
+    _reminded = false;
+  }
+
+  /// Bàn phím ảo không sinh sự kiện phím, nên so nội dung ô đang nhập.
+  void _checkTyping() {
+    final v = FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>()?.textEditingValue;
+    if (v != null && _typed != null && v.text != _typed!.text) active();
+    _typed = v;
   }
 
   void _face(String st, double conf) {
-    if (!camera.value.on) return;
+    if (!_camLive || !_camWant) return;
     final t = now;
+    _checkTyping();
     if (st == 'face') {
-      _awaySince = null;
-      camera.value = CameraView(true, 'Thấy khuôn mặt hướng về camera', conf);
+      active();
+      camera.value = CameraView(true, 'Thấy khuôn mặt hướng về camera', conf, live: true);
       return;
     }
     _awaySince ??= t;
-    camera.value = const CameraView(true, 'Không thấy khuôn mặt (có thể bạn đang cúi viết, hoặc thiếu sáng)', 0);
-    // Chỉ nhắc nhẹ, không ảnh hưởng tới khóa ứng dụng hay tiến độ.
-    if (t.difference(_awaySince!).inSeconds >= (local['camRemind'] as int? ?? 120)) {
-      _awaySince = t;
+    camera.value = const CameraView(true, 'Không thấy khuôn mặt (có thể bạn đang cúi viết, hoặc thiếu sáng)', 0, live: true);
+    // Chỉ nhắc nhẹ, mỗi lần vắng một lần; không ảnh hưởng tới khóa ứng dụng hay tiến độ.
+    if (!_reminded && t.difference(_awaySince!).inSeconds >= (local['camRemind'] as int? ?? 120)) {
+      _reminded = true;
       notice.value = 'Nhắc nhẹ: bạn vẫn đang học chứ? (camera không chắc chắn, bỏ qua nếu bạn đang viết ra giấy)';
     }
   }
 }
 
 class CameraView {
-  const CameraView(this.on, this.text, this.confidence);
-  final bool on;
+  const CameraView(this.on, this.text, this.confidence, {this.live = false, this.paused = false});
+
+  /// [on]: người dùng đã bật tính năng. [live]: camera thật đang chạy.
+  final bool on, live, paused;
   final String text;
   final double confidence;
 }
