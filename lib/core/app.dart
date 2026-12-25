@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:flutter/services.dart' show Uint8List;
 import 'package:flutter/widgets.dart';
@@ -146,10 +147,26 @@ class App extends ChangeNotifier {
     return makePlan(input, remainingTasks(), from: DateTime(n.year, n.month, n.day, n.hour, (n.minute ~/ 5 + 1) * 5), id: newId);
   }
 
-  /// Thay các khung chưa xong bằng đề xuất đã được người dùng đồng ý. Khung đã xong được giữ lại.
+  /// Vì sao đề xuất không có khung nào, để người dùng biết cần sửa gì.
+  String emptyPlanReason() {
+    if (remainingTasks().isEmpty) return 'Bạn đã xong hết mọi việc, không còn gì để xếp.';
+    final i = input, left = [for (var d = 0; d < days; d++) if (i.awake(d).b.isAfter(now)) d];
+    if (left.isEmpty) return 'Kế hoạch $days ngày (từ ${dayLabel(startDay)}) đã kết thúc nên không còn ngày nào để xếp.';
+    if (left.every((d) => freeMinutes(d) < 8)) return 'Thời gian rảnh của các ngày còn lại đang là 0 phút.';
+    return 'Các ngày còn lại không đủ khung trống: giờ rảnh quá ít, hoặc bị lớp học, giờ bận và giờ ngủ chiếm hết.';
+  }
+
+  /// Kéo dài kế hoạch để còn ít nhất [more] ngày kể từ hôm nay.
+  void extendPlan(int more) {
+    final past = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(startDay.year, startDay.month, startDay.day)).inDays;
+    set({'days': max(days, past + 1) + more});
+  }
+
+  /// Thay các khung chưa xong bằng đề xuất đã được người dùng đồng ý. Khung đã xong được giữ lại,
+  /// trừ khi việc làm xong sớm còn chiếm đúng giờ mà lịch mới cần (tiến độ của việc đó không mất).
   void applyPlan(Plan p) {
     for (final b in [...blocks]) {
-      if (b.kind == 'break' ? b.end.isAfter(now) : !isDone(b)) store.delete('block', b.id);
+      if ((b.kind == 'break' ? b.end.isAfter(now) : !isDone(b)) || p.blocks.any((n) => n.span.overlaps(b.span))) store.delete('block', b.id);
     }
     for (final b in p.blocks) {
       store.put('block', b.id, b.toJson());
@@ -179,7 +196,7 @@ class App extends ChangeNotifier {
     final i = input;
     return [
       for (final b in blocks)
-        if (b.end.isAfter(now) && b.kind != 'break')
+        if (b.end.isAfter(now) && b.kind != 'break' && !isDone(b))
           if ((i.conflict(b.span) ?? _overlap(b)) case final String why) (b, why),
     ];
   }
@@ -188,7 +205,7 @@ class App extends ChangeNotifier {
   String? _overlap(Block b) {
     final l = blocks;
     for (var k = l.indexOf(b) - 1; k >= 0 && b.start.difference(l[k].start).inHours < 5; k--) {
-      if (l[k].kind != 'break' && l[k].span.overlaps(b.span)) return 'Trùng với "${l[k].title}"';
+      if (l[k].kind != 'break' && !isDone(l[k]) && l[k].span.overlaps(b.span)) return 'Trùng với "${l[k].title}"';
     }
     return null;
   }
@@ -199,7 +216,7 @@ class App extends ChangeNotifier {
     final c = input.conflict(s);
     if (c != null) return c;
     for (final o in blocks) {
-      if (o.id != b.id && o.kind != 'break' && o.span.overlaps(s)) return 'Trùng với "${o.title}" (${hm(o.start)}–${hm(o.end)})';
+      if (o.id != b.id && o.kind != 'break' && !isDone(o) && o.span.overlaps(s)) return 'Trùng với "${o.title}" (${hm(o.start)}–${hm(o.end)})';
     }
     return null;
   }

@@ -128,16 +128,18 @@ class _Proposal extends StatelessWidget {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          child: OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
             children: [
               TextButton(onPressed: () => Navigator.pop(context), child: Text(first ? 'Để sau' : 'Giữ lịch cũ')),
-              const SizedBox(width: 8),
               FilledButton(
                 onPressed: plan.blocks.isEmpty
                     ? null
                     : () {
                         app.applyPlan(plan);
+                        app.notice.value = 'Đã lưu lịch mới.';
                         Navigator.pop(context);
                       },
                 child: const Text('Xác nhận lịch này'),
@@ -149,7 +151,22 @@ class _Proposal extends StatelessWidget {
       body: Pane(
         children: [
           if (!first) const Text('Lịch hiện tại chưa bị thay đổi. Việc đã xong được giữ nguyên, phần còn lại được xếp lại từ bây giờ.'),
-          if (over.isEmpty)
+          if (plan.blocks.isEmpty)
+            Note(
+              'Chưa xác nhận được vì lịch đề xuất đang trống. ${app.emptyPlanReason()}',
+              tone: Tone.bad,
+              actions: [
+                if (over.isNotEmpty)
+                  FilledButton(
+                    onPressed: () {
+                      app.extendPlan(7);
+                      Navigator.pushReplacement(context, MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => _Proposal(app, app.propose(), first)));
+                    },
+                    child: const Text('Thêm 7 ngày rồi xếp lại'),
+                  ),
+              ],
+            )
+          else if (over.isEmpty)
             const Note('Xếp đủ mọi việc còn lại, không đè lên lớp học thêm và giờ ngủ.', tone: Tone.ok)
           else
             Note(
