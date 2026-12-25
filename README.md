@@ -45,6 +45,7 @@ lib/ui     giao diện tiếng Việt
 android/   FocusService (canh giờ, phủ màn hình), Calls (cuộc gọi), FaceCamera
 windows/   sandbox/ (cpp_sandbox.exe), runner/native_bridge (thu nhỏ ứng dụng), camera_face
 tools/bank sinh và đối chiếu bộ ca kiểm thử (Python, chỉ dùng khi phát triển)
+tools/camera thu_camera.py: chạy thử nhận diện mặt và nhắc nhở bằng webcam, không cần cài app
 ```
 
 - **Lịch**: tránh lớp học thêm (cộng thời gian đệm), giờ bận và giờ ngủ; chia đều độ khó, chèn nghỉ. Trễ thì chỉ *đề xuất*, bạn bấm xác nhận lịch mới đổi. Việc không xếp được sẽ liệt kê, không nhồi.
