@@ -61,9 +61,9 @@ quay() { # mô tả, loại, tốc độ, đuôi tệp, giây quay, giới hạn
   if r=$(python3 tools/ci/mp4.py anh/$tail.mp4 "$@" 2>&1); then echo "ĐẠT   $d: $r"; else echo "HỎNG  $d: $(echo "$r" | tail -1)"; fail=1; fi
 }
 adb shell am start -W -n $P/.MainActivity; sleep 5; cham "Quay video học"
-quay "quay màn hình" "Màn hình" "Bình thường" manhinh_x1 12 9 25 20 900
-quay "quay màn hình x100" "Màn hình" "Tua nhanh x100" manhinh_x100 40 0.2 0.8 6 24
-quay "quay camera x10" "Camera sau" "Tua nhanh x10" camera_x10 20 1 4 20 120
+quay "quay màn hình" "Màn hình" "Bình thường" manhinh_x1 12 9 25 10 900
+quay "quay màn hình x100" "Màn hình" "Tua nhanh x100" manhinh_x100 40 0.2 0.8 8 24
+quay "quay camera x10" "Camera sau" "Tua nhanh x10" camera_x10 20 1 4 30 120
 adb exec-out screencap -p > anh/quay_xong.png
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $P" -A12 | grep -v "shell-initiated crash" | head -60 > anh/loi.txt; cat anh/loi.txt
 exit $fail

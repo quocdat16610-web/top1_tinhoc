@@ -10,7 +10,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.ImageFormat
+import android.graphics.PixelFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -32,6 +34,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -72,7 +75,7 @@ class RecordService : Service() {
     private var display: VirtualDisplay? = null
     private var wake: PowerManager.WakeLock? = null
     private var started = false
-    private var ended = false
+    @Volatile private var ended = false
     private var shown = 0L
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -133,7 +136,8 @@ class RecordService : Service() {
         r.setVideoSize(w, hh)
         r.setVideoFrameRate(30)
         r.setVideoEncodingBitRate(if (kind == "screen") 6_000_000 else 5_000_000)
-        // Tua nhanh: chụp thưa đi [speed] lần nhưng vẫn phát 30 hình/giây.
+        // Tua nhanh: thời gian trong video co lại [speed] lần. Nhiều máy không tự bỏ bớt hình,
+        // nên khi tua nhanh ta chỉ đưa vào đúng 30/speed hình mỗi giây (xem [every]).
         if (speed > 1) r.setCaptureRate(30.0 / speed)
         r.setOrientationHint(turn)
         r.setMaxFileSize(minOf(free - 300 * MB, 3800 * MB))
@@ -160,6 +164,19 @@ class RecordService : Service() {
         return r
     }
 
+    /** Gọi [f] ngay rồi lặp lại theo nhịp tua nhanh, trên luồng phụ, cho tới khi dừng. */
+    private fun every(speed: Int, th: Handler, f: () -> Unit) {
+        val gap = 1000L * speed / 30
+        th.post(object : Runnable {
+            override fun run() {
+                if (ended) return
+                val t = SystemClock.uptimeMillis()
+                try { f() } catch (_: Exception) { h.post { finish("Quay bị ngắt giữa chừng.") }; return }
+                th.postAtTime(this, t + gap)
+            }
+        })
+    }
+
     private fun begun() {
         started = true
         Bridge.emit("record", mapOf("state" to "started"))
@@ -178,8 +195,30 @@ class RecordService : Service() {
         val w = (m.widthPixels * k).toInt() / 16 * 16
         val hh = (m.heightPixels * k).toInt() / 16 * 16
         val r = recorder("screen", w, hh, speed, 0)
-        display = p.createVirtualDisplay("HocTap13Ngay", w, hh, (m.densityDpi * k).toInt().coerceAtLeast(120), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, h)
+        val rd = if (speed > 1) ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 3) else null
+        preview = rd
+        display = p.createVirtualDisplay("HocTap13Ngay", w, hh, (m.densityDpi * k).toInt().coerceAtLeast(120), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rd?.surface ?: r.surface, null, h)
         r.start()
+        if (rd != null) {
+            val t = HandlerThread("tuanhanh").also { it.start() }
+            thread = t
+            var bmp: Bitmap? = null
+            every(speed, Handler(t.looper)) {
+                // Màn hình đứng yên thì không có hình mới: dùng lại hình trước.
+                rd.acquireLatestImage()?.use { im ->
+                    val pl = im.planes[0]
+                    val bw = pl.rowStride / pl.pixelStride
+                    val b = bmp?.takeIf { it.width == bw } ?: Bitmap.createBitmap(bw, hh, Bitmap.Config.ARGB_8888).also { bmp = it }
+                    b.copyPixelsFromBuffer(pl.buffer)
+                }
+                val b = bmp
+                if (b != null) {
+                    val c = r.surface.lockHardwareCanvas()
+                    try { c.drawBitmap(b, 0f, 0f, null) } finally { r.surface.unlockCanvasAndPost(c) }
+                    b.prepareToDraw()
+                }
+            }
+        }
         begun()
     }
 
@@ -221,8 +260,12 @@ class RecordService : Service() {
                         override fun onConfigured(s: CameraCaptureSession) {
                             if (ended) return
                             try {
-                                s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(r.surface); addTarget(pv.surface) }.build(), null, h)
+                                s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { if (speed == 1) addTarget(r.surface); addTarget(pv.surface) }.build(), null, h)
                                 r.start()
+                                if (speed > 1) {
+                                    val one = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(r.surface); addTarget(pv.surface) }.build()
+                                    every(speed, Handler(t.looper)) { s.capture(one, null, h) }
+                                }
                                 begun()
                             } catch (_: Exception) {
                                 finish("Camera ngắt đột ngột.")
@@ -276,12 +319,13 @@ class RecordService : Service() {
         if (ended) return
         ended = true
         var ok = started
+        // Chờ hình cuối ghi xong rồi mới đóng bộ mã hóa.
+        thread?.let { it.quitSafely(); if (Looper.myLooper() != it.looper) it.join(1000) }
         try { rec?.stop() } catch (_: Exception) { ok = false } // chưa có hình nào
         rec?.release()
         device?.close()
-        preview?.close()
-        thread?.quitSafely()
         display?.release()
+        preview?.close()
         try { projection?.stop() } catch (_: Exception) {}
         try { pfd?.close() } catch (_: Exception) {}
         try {

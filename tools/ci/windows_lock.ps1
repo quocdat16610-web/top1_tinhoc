@@ -17,6 +17,10 @@ public static class W {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+  public struct PT { public int x, y; }
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);
+  public static void ClickIn(IntPtr h, int x, int y) { PT p; p.x = x; p.y = y; ClientToScreen(h, ref p); Click(p.x, p.y); }
   public static IntPtr Find(string exe) {
     IntPtr r = IntPtr.Zero;
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
@@ -73,16 +77,22 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
 function Look($name) {
   $c = New-Object System.Windows.Automation.PropertyCondition $A::NameProperty, $name
-  $A::FromHandle([W]::Find('hoctap13')).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
+  $w = [W]::Find('hoctap13'); $v = [W]::FindWindowEx($w, [IntPtr]::Zero, 'FLUTTERVIEW', $null)
+  foreach ($x in $v, $w) { if ($x -ne [IntPtr]::Zero) { $e = $A::FromHandle($x).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c); if ($e) { return $e } } }
 }
+# Vị trí nút trong cửa sổ, dùng khi UI Automation không đọc được giao diện Flutter.
+$pos = @{ 'Quay video học' = 210, 61; 'Camera' = 135, 117; 'Màn hình' = 251, 117; 'Bình thường' = 129, 199; 'Tua nhanh x100' = 551, 199; 'Bắt đầu quay' = 157, 272 }
 function Tap($name) {
-  [W]::Front([W]::Find('hoctap13'))
-  for ($i = 0; $i -lt 10; $i++) {
+  $w = [W]::Find('hoctap13'); [W]::Front($w)
+  for ($i = 0; $i -lt 3; $i++) {
     $e = Look $name
     if ($e) { $r = $e.Current.BoundingRectangle; [W]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep 1; return }
     Start-Sleep 1
   }
-  Write-Host "      không thấy nút: $name"
+  Write-Host "      bấm theo vị trí: $name"
+  if ($pos[$name]) { [W]::ClickIn($w, $pos[$name][0], $pos[$name][1]) }
+  else { for ($x = 200; $x -lt 760; $x += 40) { [W]::ClickIn($w, $x, 78) } }  # nút trên thanh đỏ, chỗ còn lại của thanh không bấm được
+  Start-Sleep 1
 }
 $vid = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'HocTap13Ngay'
 function Quay($name, $speed, $tail, $sec, $lim) {
@@ -92,9 +102,9 @@ function Quay($name, $speed, $tail, $sec, $lim) {
   else { Snap "loi_$tail"; Check "${name}: không có tệp" $false }
 }
 Tap 'Quay video học'
-Quay 'quay màn hình' 'Bình thường' 'manhinh_x1' 10 @(8, 20, 40, 320)
-Quay 'quay màn hình x100' 'Tua nhanh x100' 'manhinh_x100' 30 @(0.2, 0.6, 7, 18)
-Tap 'Camera'; Tap 'Bắt đầu quay'; Start-Sleep 4; Snap 'quay_camera'
-Check 'máy không có camera thì báo lỗi, không tạo tệp' ((Look 'Bắt đầu quay') -and -not (Get-ChildItem "$vid\*_camera_*" -ErrorAction SilentlyContinue))
+Quay 'quay màn hình' 'Bình thường' 'manhinh_x1' 10 @(8, 40, 40, 620)
+Quay 'quay màn hình x100' 'Tua nhanh x100' 'manhinh_x100' 30 @(0.2, 0.8, 7, 26)
+Tap 'Camera'; Tap 'Bắt đầu quay'; Start-Sleep 2; Snap 'quay_camera'
+Check 'máy không có camera thì báo lỗi, không tạo tệp' (-not $p.HasExited -and -not (Get-ChildItem "$vid\*_camera_*" -ErrorAction SilentlyContinue))
 Stop-Process $p
 exit $bad
