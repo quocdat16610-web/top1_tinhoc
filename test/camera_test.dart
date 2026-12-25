@@ -16,7 +16,8 @@ import 'package:material_ui/material_ui.dart';
 class FakeNative extends Native {
   final ev = StreamController<Map>.broadcast(sync: true);
   bool live = false;
-  String? error;
+  String? error, front;
+  final nudges = <String>[];
   Completer<void>? hold;
   @override
   Stream<Map> get events => ev.stream;
@@ -30,6 +31,8 @@ class FakeNative extends Native {
       live = true;
     }
     if (m == 'cameraStop') live = false;
+    if (m == 'front') return front as T?;
+    if (m == 'nudge') nudges.add('${a!['text']}');
     return null;
   }
 }
@@ -162,6 +165,58 @@ void main() {
     }
     await r.app.cameraSync();
     expect(r.native.live, isTrue);
+  });
+
+  test('nhắc một lần mỗi lần chơi, chỉ trong giờ học và với ứng dụng đã chọn', () async {
+    final r = await rig();
+    Future<void> go(int s) async {
+      for (var i = 0; i < s; i += 5) {
+        r.t = r.t.add(const Duration(seconds: 5));
+        await r.app.playSync();
+      }
+    }
+
+    r.native.front = 'YouTube';
+    await go(300);
+    expect(r.native.nudges, isEmpty, reason: 'chưa chọn ứng dụng nào');
+    r.store.put('focus', Platform.operatingSystem, {'apps': ['yt']});
+    r.native.front = null;
+    await go(300);
+    expect(r.app.playedToday, isEmpty);
+    r.native.front = 'YouTube';
+    await go(55);
+    expect(r.native.nudges, isEmpty);
+    await go(600);
+    expect(r.native.nudges.length, 1);
+    expect(r.native.nudges.single, contains('YouTube'));
+    r.native.front = null;
+    await go(20);
+    r.native.front = 'YouTube';
+    await go(100);
+    expect(r.native.nudges.length, 1, reason: 'rời đi chưa tới một phút');
+    r.native.front = null;
+    await go(70);
+    final sum = r.app.playedToday['YouTube']!;
+    expect(sum, inInclusiveRange(740, 770));
+    r.native.front = 'YouTube';
+    await go(70);
+    expect(r.native.nudges.length, 2);
+    // Giờ nghỉ, giờ guitar, cuộc gọi, thoát khẩn cấp, tắt tính năng: không nhắc.
+    for (final h in [9, 10]) {
+      r.at(h);
+      await go(300);
+    }
+    r.at(11);
+    r.app.calls.local('ringing');
+    await go(300);
+    r.app.calls.local('idle');
+    r.app.setLocal({'playWatch': false});
+    await go(300);
+    r.app.setLocal({'playWatch': true});
+    r.app.emergencyExit();
+    await go(300);
+    expect(r.native.nudges.length, 2);
+    expect(r.store.shouldSync('local'), isFalse);
   });
 
   testWidgets('thanh camera: chữ lớn, màn nhỏ, tạm nghỉ; gõ bàn phím ảo tính là đang học', (t) async {

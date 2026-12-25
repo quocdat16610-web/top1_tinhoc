@@ -18,6 +18,7 @@ class NativeBridge {
   NativeBridge(flutter::BinaryMessenger* messenger, HWND window);
   ~NativeBridge();
   void Tick();
+  void Nudge(const std::string& text);
   void OnCamera(WPARAM w, LPARAM l);
 
  private:
@@ -32,6 +33,7 @@ class NativeBridge {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   HWND window_;
+  ULONGLONG balloon_ = 0;
   bool on_ = false, suspended_ = false;
   std::set<std::string> apps_;
   std::vector<Deadline> deadlines_;

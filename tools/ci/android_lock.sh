@@ -36,5 +36,15 @@ adb shell input keyevent KEYCODE_HOME; sleep 2; expect "màn hình chính" khôn
 open; expect "mở lại ứng dụng bị khóa" có
 adb shell am crash $P >/dev/null 2>&1; sleep 2
 adb shell am force-stop $P; sleep 2; expect "buộc dừng thì gỡ khóa" không
+# Nhắc khi chơi trong giờ học: khóa tắt, việc đang diễn ra, mở ứng dụng đã chọn quá 1 phút.
+python3 tools/ci/seed.py android $T choi > seed.json
+adb push seed.json $D/du_lieu.json >/dev/null; adb shell "rm -f $D/du_lieu.json.bak; chown $O $D/du_lieu.json; restorecon $D/du_lieu.json"
+nhac() { adb shell dumpsys notification --noredact | tr -d '\r' | grep -q "Quay lại học"; }
+adb shell am start -W -n $P/.MainActivity; sleep 12
+nhac && { echo "HỎNG  nhắc khi chưa chơi"; fail=1; } || echo "ĐẠT   chưa chơi thì chưa nhắc"
+open; expect "giờ học, khóa tắt: không phủ màn hình" không
+for i in $(seq 24); do nhac && break; sleep 5; done
+adb exec-out screencap -p > anh/nhac.png
+nhac && echo "ĐẠT   chơi quá 1 phút trong giờ học thì nhắc" || { echo "HỎNG  không thấy thông báo nhắc"; fail=1; }
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $P" -A12 | grep -v "shell-initiated crash" | head -60 > anh/loi.txt; cat anh/loi.txt
 exit $fail

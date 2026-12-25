@@ -69,6 +69,11 @@ object Bridge {
                 FocusService.update(c, s, call.argument<Boolean>("suspended") == true)
                 r.success(null)
             }
+            "front" -> r.success(Front.nameIn(c, (call.argument<List<String>>("apps") ?: emptyList()).toSet()))
+            "nudge" -> {
+                Front.nudge(c, call.argument<String>("text") ?: "")
+                r.success(null)
+            }
             "cameraStart" -> {
                 val a = activity
                 if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {

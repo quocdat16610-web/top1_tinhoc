@@ -54,6 +54,7 @@ class App extends ChangeNotifier {
     _tick = Timer.periodic(const Duration(seconds: 5), (_) {
       _pushFocus();
       cameraSync();
+      playSync();
     });
     _pushFocus();
   }
@@ -328,7 +329,7 @@ class App extends ChangeNotifier {
     if (!Native.supported) return;
     final ds = _deadlines, apps = blockedApps();
     final a = {
-      'on': focusOn && apps.isNotEmpty,
+      'on': (focusOn || playWatch) && apps.isNotEmpty,
       'apps': apps,
       'suspended': suspendedByCall,
       'deadlines': [for (final d in ds.take(80)) d.toJson()],
@@ -340,6 +341,65 @@ class App extends ChangeNotifier {
       lockWarning = 'Không bật được chế độ khóa: $e';
       notifyListeners();
     });
+  }
+
+  // ---------------------------------------------------------------- Nhắc khi mở ứng dụng giải trí trong giờ học
+
+  /// Chỉ ở máy này, chỉ xét các ứng dụng người dùng đã chọn; chỉ nhắc, không khóa.
+  bool get playWatch => local['playWatch'] != false;
+  static const playAfter = 60;
+  bool _playBusy = false, _playNudged = false;
+  int _playSec = 0;
+  DateTime? _playAt, _playGone;
+  final _playNew = <String, int>{};
+
+  /// Số giây mỗi ứng dụng giải trí được mở trong giờ học hôm nay (không đồng bộ).
+  Map<String, int> get playedToday {
+    final r = store.get('local', 'play');
+    return r?['day'] == dayKey(studyDay(now)) ? {for (final e in (r!['apps'] as Map).entries) '${e.key}': e.value as int} : const {};
+  }
+
+  void _savePlay() {
+    if (_playNew.isEmpty) return;
+    final m = {...playedToday};
+    _playNew.forEach((k, v) => m[k] = (m[k] ?? 0) + v);
+    _playNew.clear();
+    store.put('local', 'play', {'day': dayKey(studyDay(now)), 'apps': m});
+  }
+
+  Future<void> playSync() async {
+    if (_playBusy) return;
+    final b = studying, apps = blockedApps(), x = store.get('focus', 'exit')?['until'] as int? ?? 0;
+    String? name;
+    if (playWatch && b != null && apps.isNotEmpty && lock == null && !suspendedByCall && now.millisecondsSinceEpoch >= x) {
+      _playBusy = true;
+      // Phần mã gốc chỉ trả về tên khi ứng dụng đang mở nằm trong danh sách, và không trong cuộc gọi.
+      name = await native.call<String>('front', {'apps': apps}).catchError((Object _) => null);
+      _playBusy = false;
+    }
+    final t = now, dt = _playAt == null ? 0 : t.difference(_playAt!).inSeconds.clamp(0, 10);
+    _playAt = t;
+    if (name == null) {
+      _savePlay();
+      _playGone ??= t;
+      // Rời đi đủ một phút mới tính là lần chơi khác.
+      if (t.difference(_playGone!).inSeconds >= 60) {
+        _playSec = 0;
+        _playNudged = false;
+      }
+      return;
+    }
+    _playGone = null;
+    _playSec += dt;
+    _playNew[name] = (_playNew[name] ?? 0) + dt;
+    if (_playNew.values.fold<int>(0, (a, v) => a + v) >= 60) _savePlay();
+    if (!_playNudged && _playSec >= playAfter) {
+      _playNudged = true;
+      _savePlay();
+      final s = 'Đang là giờ học "${b!.title}" mà bạn đang mở $name. Quay lại học nhé?';
+      notice.value = s;
+      await native.call<void>('nudge', {'text': s}).catchError((Object _) {});
+    }
   }
 
   /// Thoát khẩn cấp: tạm dừng khóa 60 phút trên cả hai máy.

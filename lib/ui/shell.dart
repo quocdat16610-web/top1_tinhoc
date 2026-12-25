@@ -177,6 +177,8 @@ class CameraBar extends StatelessWidget {
   );
 }
 
+String _mins(int s) => s < 60 ? 'dưới 1 phút' : dur(s ~/ 60);
+
 class TodayPage extends StatelessWidget {
   const TodayPage({super.key});
   @override
@@ -206,6 +208,12 @@ class TodayPage extends StatelessWidget {
             if (self > 0) _Stat('Tự đánh dấu', '$self', self / all.length),
           ],
         ),
+        if (app.playedToday case final m when m.isNotEmpty)
+          Note(
+            'Trong giờ học hôm nay, máy này đã mở ứng dụng giải trí ${_mins(m.values.fold(0, (a, b) => a + b))}: '
+            '${[for (final e in m.entries.toList()..sort((a, b) => b.value - a.value)) '${e.key} ${_mins(e.value)}'].join(', ')}.',
+            tone: Tone.warn,
+          ),
         if (next != null) Section('Việc tiếp theo', children: [BlockTile(next)]),
         Section(
           'Lịch hôm nay',

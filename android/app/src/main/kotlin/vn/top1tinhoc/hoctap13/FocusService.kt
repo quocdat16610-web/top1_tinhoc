@@ -5,8 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -75,8 +73,6 @@ class FocusService : Service() {
     private var apps = emptySet<String>()
     private var marks = emptyList<Mark>()
     private var safe = emptySet<String>()
-    private var top = ""
-    private var from = 0L
     private var overlay: LinearLayout? = null
     private var shownFor = ""
     private var failed = ""
@@ -146,7 +142,7 @@ class FocusService : Service() {
             hide()
             return 5000
         }
-        val p = foreground(now)
+        val p = Front.foreground(this, now)
         if (p !in apps || p in safe) {
             hide()
             return 500
@@ -164,19 +160,6 @@ class FocusService : Service() {
         if (failed == app + why) return
         failed = app + why
         Bridge.emit("blockFailed", mapOf("app" to app, "name" to name, "why" to why))
-    }
-
-    private fun foreground(now: Long): String {
-        val u = getSystemService(UsageStatsManager::class.java)
-        val ev = u.queryEvents(if (from == 0L) now - 6 * 3600 * 1000L else from, now)
-        val e = UsageEvents.Event()
-        while (ev.hasNextEvent()) {
-            ev.getNextEvent(e)
-            @Suppress("DEPRECATION")
-            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) top = e.packageName
-        }
-        from = now - 3000 // sự kiện có thể tới trễ
-        return top
     }
 
     private fun show(p: String, name: String, m: Mark) {

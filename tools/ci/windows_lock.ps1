@@ -52,4 +52,16 @@ Check 'ứng dụng bị khóa tự thu nhỏ' ([W]::IsIconic($h))
 [W]::Front($h); Start-Sleep 5; Check 'mở lại vẫn bị thu nhỏ' ([W]::IsIconic($h))
 Check 'không tắt ứng dụng bị khóa' ([bool](Get-Process $edge -ErrorAction SilentlyContinue))
 Stop-Process $p; Start-Sleep 2; [W]::Front($h); Start-Sleep 4; Check 'đóng Học Tập thì hết khóa' (-not [W]::IsIconic($h))
+
+# Nhắc khi chơi trong giờ học: khóa tắt, việc đang diễn ra, mở ứng dụng đã chọn quá 1 phút.
+[IO.File]::WriteAllText("$dir\du_lieu.json", (python tools\ci\seed.py windows "$edge.exe" choi | Out-String))
+Remove-Item "$dir\du_lieu.json.bak" -ErrorAction SilentlyContinue
+$p = Start-Process $exe -PassThru; Start-Sleep 12
+[W]::Front($n); Start-Sleep 10; Check 'chưa chơi thì không ghi' (-not ([IO.File]::ReadAllText("$dir\du_lieu.json") -match '"play"'))
+[W]::Front($h)
+for ($i = 0; $i -lt 48; $i++) { Start-Sleep 2; if ([IO.File]::ReadAllText("$dir\du_lieu.json") -match '"play"') { break } }
+Start-Sleep 1; Snap '2_nhac'
+Check 'chơi quá 1 phút trong giờ học thì ghi nhận và nhắc' ([IO.File]::ReadAllText("$dir\du_lieu.json") -match '"play"')
+Check 'chỉ nhắc, không thu nhỏ' (-not [W]::IsIconic($h))
+Stop-Process $p
 exit $bad

@@ -2,15 +2,18 @@
 
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <chrono>
 #include <map>
 
 #include "camera_face.h"
+#include "resource.h"
 
 #pragma comment(lib, "version.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "shell32.lib")
 
 using flutter::EncodableList;
 using flutter::EncodableMap;
@@ -26,6 +29,14 @@ std::string Utf8(const std::wstring& w) {
   std::string s(n, 0);
   WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr);
   return s;
+}
+
+std::wstring Wide(const std::string& s) {
+  if (s.empty()) return {};
+  int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+  std::wstring w(n, 0);
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n);
+  return w;
 }
 
 std::wstring Lower(std::wstring s) {
@@ -164,6 +175,24 @@ EncodableList ListApps() {
   return out;
 }
 
+// Tên ứng dụng đang ở trước, chỉ khi nó nằm trong danh sách đã chọn và không đang dùng micro.
+std::string FrontIn(const std::set<std::string>& apps, HWND self) {
+  HWND f = GetForegroundWindow();
+  if (!f || f == self) return {};
+  f = GetAncestor(f, GA_ROOTOWNER);
+  std::wstring p = PathOfWindow(f);
+  if (Protected(p) || !apps.count(Utf8(FileOf(p))) || UsingMic(p)) return {};
+  return Utf8(NameOf(p));
+}
+
+NOTIFYICONDATAW TrayIcon(HWND w) {
+  NOTIFYICONDATAW d{};
+  d.cbSize = sizeof d;
+  d.hWnd = w;
+  d.uID = 13;
+  return d;
+}
+
 void OnFace(int state, int percent, const char* error) {
   PostMessageW(g_window, NativeBridge::kCameraMessage, (WPARAM)(state < 0 ? 1000 : state * 200 + percent),
                reinterpret_cast<LPARAM>(error ? new std::string(error) : nullptr));
@@ -180,6 +209,10 @@ NativeBridge::NativeBridge(flutter::BinaryMessenger* messenger, HWND window) : w
 
 NativeBridge::~NativeBridge() {
   KillTimer(window_, kTimer);
+  if (balloon_) {
+    auto d = TrayIcon(window_);
+    Shell_NotifyIconW(NIM_DELETE, &d);
+  }
   CameraFaceStop();
 }
 
@@ -207,6 +240,18 @@ void NativeBridge::Handle(const flutter::MethodCall<EncodableValue>& call, std::
       for (auto& x : std::get<EncodableList>(*v))
         if (auto* d = std::get_if<EncodableMap>(&x)) deadlines_.push_back({"", Int(Get(*d, "at")), Int(Get(*d, "until"))});
     result->Success();
+  } else if (m == "front") {
+    std::set<std::string> want;
+    if (const auto* a = std::get_if<EncodableMap>(call.arguments()))
+      if (auto* v = Get(*a, "apps"); v && std::holds_alternative<EncodableList>(*v))
+        for (auto& x : std::get<EncodableList>(*v))
+          if (auto* s = std::get_if<std::string>(&x)) want.insert(*s);
+    std::string name = FrontIn(want, window_);
+    result->Success(name.empty() ? EncodableValue() : EncodableValue(name));
+  } else if (m == "nudge") {
+    if (const auto* a = std::get_if<EncodableMap>(call.arguments()))
+      if (auto* v = Get(*a, "text"); v && std::holds_alternative<std::string>(*v)) Nudge(std::get<std::string>(*v));
+    result->Success();
   } else if (m == "cameraStart") {
     CameraFaceStart(OnFace);
     result->Success();
@@ -224,7 +269,27 @@ bool NativeBridge::LockActive() const {
   return std::any_of(deadlines_.begin(), deadlines_.end(), [t](const Deadline& d) { return d.at <= t && t < d.until; });
 }
 
+// Thông báo của Windows ở góc màn hình; không giành cửa sổ, không thu nhỏ gì.
+void NativeBridge::Nudge(const std::string& text) {
+  auto d = TrayIcon(window_);
+  Shell_NotifyIconW(NIM_DELETE, &d);
+  d.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
+  d.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  d.dwInfoFlags = NIIF_INFO;
+  wcsncpy_s(d.szTip, L"Học Tập 13 Ngày", _TRUNCATE);
+  wcsncpy_s(d.szInfoTitle, L"Nhắc nhẹ", _TRUNCATE);
+  wcsncpy_s(d.szInfo, Wide(text).c_str(), _TRUNCATE);
+  Shell_NotifyIconW(NIM_ADD, &d);
+  FlashWindow(window_, TRUE);
+  balloon_ = GetTickCount64();
+}
+
 void NativeBridge::Tick() {
+  if (balloon_ && GetTickCount64() - balloon_ > 20000) {
+    auto d = TrayIcon(window_);
+    Shell_NotifyIconW(NIM_DELETE, &d);
+    balloon_ = 0;
+  }
   auto args = [](const std::string& id, const std::string& name, const char* why) {
     EncodableMap m{{EncodableValue("app"), EncodableValue(id)}, {EncodableValue("name"), EncodableValue(name)}};
     if (why) m[EncodableValue("why")] = EncodableValue(why);

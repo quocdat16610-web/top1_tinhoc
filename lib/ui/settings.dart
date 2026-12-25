@@ -27,7 +27,7 @@ class SettingsPage extends StatelessWidget {
       children: [
         Text('Cài đặt', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
-        go(Icons.lock_clock, 'Khóa ứng dụng khi trễ hạn', app.focusOn ? 'Đang bật • ${app.blockedApps().length} ứng dụng trên máy này' : 'Đang tắt', const FocusSettings()),
+        go(Icons.lock_clock, 'Khóa ứng dụng khi trễ hạn', '${app.focusOn ? 'Khóa: bật' : 'Khóa: tắt'} • ${app.playWatch ? 'Nhắc khi chơi: bật' : 'Nhắc khi chơi: tắt'} • ${app.blockedApps().length} ứng dụng trên máy này', const FocusSettings()),
         go(Icons.sync, 'Ghép nối điện thoại và máy tính', app.sync.status, const PairSettings()),
         go(Icons.library_books, 'Gói đề từ sách', app.bank.hasPack ? 'Đã nhập ${app.bank.packCount} bài' : 'Chưa nhập', const PackSettings()),
         if (app.canJudgeHere) go(Icons.terminal, 'Trình biên dịch C++', 'Kiểm tra g++ và hộp cát', const CompilerSettings()),
@@ -421,6 +421,13 @@ class _FocusSettingsState extends State<FocusSettings> with WidgetsBindingObserv
     return Pane(
       children: [
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Tự khóa khi quá hạn mà việc chưa xong'), subtitle: const Text('Áp dụng cho cả hai máy đã ghép nối'), value: app.focusOn, onChanged: (v) => app.set({'focus': v})),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Nhắc khi tôi đang chơi trong giờ học'),
+          subtitle: const Text('Trong giờ C++ hoặc giải thuật, mở ứng dụng đã chọn bên dưới quá 1 phút thì hiện thông báo một lần. Chỉ nhắc, không khóa. Chỉ xét ứng dụng đã chọn, không xem nội dung, không gửi sang máy khác.'),
+          value: app.playWatch,
+          onChanged: (v) => app.setLocal({'playWatch': v}),
+        ),
         Wrap(spacing: 10, runSpacing: 14, children: [
           NumField('Cho trễ thêm', s['grace'] as int? ?? 10, (v) => app.set({'grace': v}), max: 180, suffix: 'phút'),
           NumField('Khóa tối đa', s['maxLock'] as int? ?? 3, (v) => app.set({'maxLock': v}), min: 1, max: 12, suffix: 'giờ'),
@@ -432,7 +439,7 @@ class _FocusSettingsState extends State<FocusSettings> with WidgetsBindingObserv
         if (Platform.isWindows)
           const Note('Trên Windows, ứng dụng bị khóa sẽ được thu nhỏ mỗi khi bạn mở nó, không bị tắt nên không mất dữ liệu. Windows không cho biết cuộc gọi đến của Zalo, Teams…, nên máy tính chỉ tạm mở khóa theo cuộc gọi trên điện thoại đã ghép nối. Trình duyệt bị khóa là khóa mọi trang web.', tone: Tone.warn),
         if (!Native.supported) const Note('Máy này không hỗ trợ khóa ứng dụng.', tone: Tone.warn),
-        if (missing.isNotEmpty) Note('Còn thiếu quyền nên CHƯA khóa được trên máy này: ${missing.map((k) => _perm[k]!.$1).join(', ')}.', tone: Tone.bad),
+        if (missing.isNotEmpty) Note('Còn thiếu quyền nên CHƯA khóa hoặc nhắc được trên máy này: ${missing.map((k) => _perm[k]!.$1).join(', ')}.', tone: Tone.bad),
         if (perm.isNotEmpty)
           Section('Quyền cần cấp một lần', children: [
             for (final e in _perm.entries)

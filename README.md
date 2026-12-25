@@ -66,6 +66,7 @@ Chỉ sang máy còn lại đã ghép nối, qua mạng nội bộ: lịch, ti�
 - **Cuộc gọi trên Windows**: không có API chung để biết cuộc gọi đến của Zalo, Teams… Máy tính chỉ tạm mở theo cuộc gọi trên điện thoại đã ghép nối và đang kết nối. Ứng dụng đang dùng micro thì không bị thu nhỏ.
 - **Mất mạng giữa cuộc gọi**: máy còn lại giữ trạng thái tạm mở tối đa 10 phút.
 - **Guitar**: nhận hợp âm trưởng, thứ và 7 bằng phổ âm; kết quả là ước lượng, sửa tay được.
+- **Nhắc khi đang chơi**: trong giờ C++/giải thuật, mở ứng dụng đã chọn (cùng danh sách với phần khóa) quá 1 phút thì nhắc một lần. Chỉ xét ở máy đang mở, không đồng bộ. Mở trình duyệt để học hay để chơi thì ứng dụng không phân biệt được. Windows có thể giấu thông báo khi chơi game toàn màn hình.
 - **Camera**: chỉ biết có mặt người hướng về máy hay không, chỉ nhắc nhẹ. Khi đã bật, camera chỉ chạy trong giờ học C++/giải thuật; thao tác trong ứng dụng được tính là đang học; tạm nghỉ được 15 hoặc 30 phút; mỗi lần vắng chỉ nhắc một lần.
 
 **Thoát an toàn**: nút *Thoát khẩn cấp* trong ứng dụng, hoặc giữ 5 giây trên màn hình khóa Android (dừng 60 phút ở cả hai máy nếu đang kết nối). Buộc dừng ứng dụng cũng gỡ khóa.
