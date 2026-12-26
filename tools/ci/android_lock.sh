@@ -64,6 +64,8 @@ adb shell am start -W -n $P/.MainActivity; sleep 5; cham "Quay video học"
 quay "quay màn hình" "Màn hình" "Bình thường" manhinh_x1 12 9 25 10 900
 quay "quay màn hình x100" "Màn hình" "Tua nhanh x100" manhinh_x100 40 0.2 0.8 8 24
 quay "quay camera x10" "Camera sau" "Tua nhanh x10" camera_x10 20 1 4 30 120
+quay "quay màn hình kèm camera" "Màn hình + camera" "Bình thường" manhinh-camera_x1 12 9 25 60 500
+quay "quay màn hình kèm camera x10" "Màn hình + camera" "Tua nhanh x10" manhinh-camera_x10 20 1 4 30 120
 adb exec-out screencap -p > anh/quay_xong.png
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $P" -A12 | grep -v "shell-initiated crash" | head -60 > anh/loi.txt; cat anh/loi.txt
 exit $fail

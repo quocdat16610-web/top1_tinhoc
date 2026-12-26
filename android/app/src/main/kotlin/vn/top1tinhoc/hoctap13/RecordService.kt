@@ -11,8 +11,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.ImageFormat
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -39,6 +42,7 @@ import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.io.File
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -70,6 +74,8 @@ class RecordService : Service() {
     private var pfd: ParcelFileDescriptor? = null
     private var device: CameraDevice? = null
     private var preview: ImageReader? = null
+    private var pip: ImageReader? = null
+    private var face: Bitmap? = null
     private var thread: HandlerThread? = null
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
@@ -89,19 +95,20 @@ class RecordService : Service() {
         me = this
         val kind = i.getStringExtra("kind") ?: ""
         val speed = i.getIntExtra("speed", 1).coerceIn(1, 1000)
-        val screen = kind == "screen"
+        val both = kind == "both"
+        val screen = kind == "screen" || both
         try {
             getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CH, "Đang quay video", NotificationManager.IMPORTANCE_LOW))
-            val n = note("${if (screen) "Đang quay màn hình" else "Đang quay camera"}${if (speed > 1) " (tua nhanh x$speed)" else ""}")
+            val n = note("${if (both) "Đang quay màn hình và camera" else if (screen) "Đang quay màn hình" else "Đang quay camera"}${if (speed > 1) " (tua nhanh x$speed)" else ""}")
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(3, n, if (screen) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+                startForeground(3, n, (if (screen) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0) or (if (!screen || both) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0))
             } else {
                 startForeground(3, n)
             }
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hoctap13:quay").apply { acquire(12 * 3600 * 1000L) }
             if (screen) {
                 @Suppress("DEPRECATION")
-                startScreen(speed, i.getIntExtra("code", 0), i.getParcelableExtra("data")!!)
+                startScreen(speed, i.getIntExtra("code", 0), i.getParcelableExtra("data")!!, both)
             } else {
                 startCamera(kind == "cam_front", speed)
             }
@@ -126,7 +133,7 @@ class RecordService : Service() {
     private fun recorder(kind: String, w: Int, hh: Int, speed: Int, turn: Int): MediaRecorder {
         val free = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
         check(free > 500 * MB) { "bộ nhớ còn dưới 500 MB" }
-        val name = "HocTap_${SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(Date())}_${if (kind == "screen") "manhinh" else "camera"}_x$speed.mp4"
+        val name = "HocTap_${SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(Date())}_${mapOf("screen" to "manhinh", "both" to "manhinh-camera")[kind] ?: "camera"}_x$speed.mp4"
         @Suppress("DEPRECATION")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
         rec = r
@@ -135,7 +142,7 @@ class RecordService : Service() {
         r.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
         r.setVideoSize(w, hh)
         r.setVideoFrameRate(30)
-        r.setVideoEncodingBitRate(if (kind == "screen") 6_000_000 else 5_000_000)
+        r.setVideoEncodingBitRate(if (kind != "camera") 6_000_000 else 5_000_000)
         // Tua nhanh: thời gian trong video co lại [speed] lần. Nhiều máy không tự bỏ bớt hình,
         // nên khi tua nhanh ta chỉ đưa vào đúng 30/speed hình mỗi giây (xem [every]).
         if (speed > 1) r.setCaptureRate(30.0 / speed)
@@ -166,7 +173,7 @@ class RecordService : Service() {
 
     /** Gọi [f] ngay rồi lặp lại theo nhịp tua nhanh, trên luồng phụ, cho tới khi dừng. */
     private fun every(speed: Int, th: Handler, f: () -> Unit) {
-        val gap = 1000L * speed / 30
+        val gap = 1000L * speed / if (speed > 1) 30 else 15
         th.post(object : Runnable {
             override fun run() {
                 if (ended) return
@@ -182,7 +189,7 @@ class RecordService : Service() {
         Bridge.emit("record", mapOf("state" to "started"))
     }
 
-    private fun startScreen(speed: Int, code: Int, data: Intent) {
+    private fun startScreen(speed: Int, code: Int, data: Intent, both: Boolean) {
         val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data) ?: error("Android chưa cho phép quay màn hình")
         projection = p
         p.registerCallback(object : MediaProjection.Callback() {
@@ -194,9 +201,9 @@ class RecordService : Service() {
         val k = minOf(1.0, 1600.0 / maxOf(m.widthPixels, m.heightPixels))
         val w = (m.widthPixels * k).toInt() / 16 * 16
         val hh = (m.heightPixels * k).toInt() / 16 * 16
-        val r = recorder("screen", w, hh, speed, 0)
+        val r = recorder(if (both) "both" else "screen", w, hh, speed, 0)
         val out = r.surface // mỗi lần đọc r.surface là một đối tượng mới nên phải giữ lại
-        val rd = if (speed > 1) ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 3) else null
+        val rd = if (speed > 1 || both) ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 3) else null
         preview = rd
         display = p.createVirtualDisplay("HocTap13Ngay", w, hh, (m.densityDpi * k).toInt().coerceAtLeast(120), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rd?.surface ?: out, null, h)
         r.start()
@@ -204,6 +211,9 @@ class RecordService : Service() {
             val t = HandlerThread("tuanhanh").also { it.start() }
             thread = t
             var bmp: Bitmap? = null
+            if (both) startPip(Handler(t.looper))
+            val edge = Paint().apply { color = Color.WHITE }
+            val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
             every(speed, Handler(t.looper)) {
                 // Màn hình đứng yên thì không có hình mới: dùng lại hình trước.
                 rd.acquireLatestImage()?.use { im ->
@@ -215,12 +225,79 @@ class RecordService : Service() {
                 val b = bmp
                 if (b != null) {
                     val c = out.lockHardwareCanvas()
-                    try { c.drawBitmap(b, 0f, 0f, null) } finally { out.unlockCanvasAndPost(c) }
+                    try {
+                        c.drawBitmap(b, 0f, 0f, null)
+                        face?.let { f ->
+                            // Ô camera ở góc dưới bên phải, rộng khoảng một phần ba cạnh ngắn của video.
+                            val k = minOf(w, hh) * 0.36f / minOf(f.width, f.height)
+                            val gap = minOf(w, hh) * 0.04f
+                            val box = RectF(w - gap - f.width * k, hh - 2 * gap - f.height * k, w - gap, hh - 2 * gap)
+                            c.drawRect(box.left - 3, box.top - 3, box.right + 3, box.bottom + 3, edge)
+                            c.drawBitmap(f, null, box, smooth)
+                        }
+                    } finally { out.unlockCanvasAndPost(c) }
                     b.prepareToDraw()
                 }
             }
         }
         begun()
+    }
+
+    /** Mở camera trước để lấy hình cho ô nhỏ. Mọi việc chạy trên [th], cùng luồng với chỗ vẽ. */
+    @SuppressLint("MissingPermission")
+    private fun startPip(th: Handler) {
+        val m = getSystemService(CameraManager::class.java)
+        val id = m.cameraIdList.firstOrNull { m.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT } ?: error("máy không có camera trước")
+        val ch = m.getCameraCharacteristics(id)
+        val size = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!.getOutputSizes(ImageFormat.YUV_420_888).filter { it.width >= 320 }.minByOrNull { it.width * it.height } ?: error("camera không có kích thước phù hợp")
+        val sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 270
+        val rd = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
+        pip = rd
+        var last = 0L
+        rd.setOnImageAvailableListener({ x ->
+            val img = try { x.acquireLatestImage() } catch (_: Exception) { null } ?: return@setOnImageAvailableListener
+            img.use {
+                val now = SystemClock.uptimeMillis()
+                if (ended || now - last < 60) return@use
+                last = now
+                @Suppress("DEPRECATION")
+                val rot = getSystemService(WindowManager::class.java).defaultDisplay.rotation * 90
+                val v = thumb(it, (sensor + rot) % 360)
+                val fw = v["w"] as Int
+                val fh = v["h"] as Int
+                val b = face?.takeIf { f -> f.width == fw && f.height == fh } ?: Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+                b.copyPixelsFromBuffer(ByteBuffer.wrap(v["rgba"] as ByteArray))
+                face = b
+                if (now - shown >= 1000) {
+                    shown = now
+                    Bridge.emit("record", v)
+                }
+            }
+        }, th)
+        m.openCamera(id, object : CameraDevice.StateCallback() {
+            @Suppress("DEPRECATION")
+            override fun onOpened(d: CameraDevice) {
+                if (ended) return d.close()
+                device = d
+                try {
+                    d.createCaptureSession(listOf(rd.surface), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(s: CameraCaptureSession) {
+                            if (ended) return
+                            try {
+                                s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(rd.surface) }.build(), null, h)
+                            } catch (_: Exception) {
+                                finish("Camera ngắt đột ngột.")
+                            }
+                        }
+                        override fun onConfigureFailed(s: CameraCaptureSession) = finish("Không cấu hình được camera.")
+                    }, h)
+                } catch (_: Exception) {
+                    finish("Camera ngắt đột ngột.")
+                }
+            }
+            override fun onDisconnected(d: CameraDevice) = finish("Ứng dụng khác đang dùng camera.")
+            override fun onError(d: CameraDevice, e: Int) = finish("Lỗi camera $e.")
+        }, h)
     }
 
     @SuppressLint("MissingPermission")
@@ -286,7 +363,7 @@ class RecordService : Service() {
 
     /** Hình nhỏ đã xoay đúng chiều để căn góc máy; chỉ ở trong bộ nhớ. */
     private fun thumb(im: Image, turn: Int): Map<String, Any?> {
-        val step = maxOf(1, im.width / 240)
+        val step = maxOf(1, im.width / 320)
         val w = im.width / step
         val hh = im.height / step
         val side = turn % 180 != 0
@@ -301,12 +378,8 @@ class RecordService : Service() {
             val c = sy / 2 * up.rowStride + sx / 2 * up.pixelStride
             val u = (up.buffer.get(c).toInt() and 255) - 128
             val v = (vp.buffer.get(sy / 2 * vp.rowStride + sx / 2 * vp.pixelStride).toInt() and 255) - 128
-            val (x, z) = when (turn) {
-                90 -> hh - 1 - j to i
-                180 -> w - 1 - i to hh - 1 - j
-                270 -> j to w - 1 - i
-                else -> i to j
-            }
+            val x = when (turn) { 90 -> hh - 1 - j; 180 -> w - 1 - i; 270 -> j; else -> i }
+            val z = when (turn) { 90 -> i; 180 -> hh - 1 - j; 270 -> w - 1 - i; else -> j }
             val o = (z * ow + x) * 4
             out[o] = (y + 1.402f * v).toInt().coerceIn(0, 255).toByte()
             out[o + 1] = (y - 0.344f * u - 0.714f * v).toInt().coerceIn(0, 255).toByte()
@@ -328,6 +401,7 @@ class RecordService : Service() {
         device?.close()
         display?.release()
         preview?.close()
+        pip?.close()
         try { projection?.stop() } catch (_: Exception) {}
         try { pfd?.close() } catch (_: Exception) {}
         try {

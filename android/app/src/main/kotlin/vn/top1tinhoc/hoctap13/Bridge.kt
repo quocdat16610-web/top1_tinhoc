@@ -83,7 +83,7 @@ object Bridge {
             "recordStart" -> {
                 val kind = call.argument<String>("kind") ?: ""
                 val speed = call.argument<Int>("speed") ?: 1
-                if (kind == "screen") {
+                fun askScreen() {
                     val a = activity ?: return r.success("Hãy mở ứng dụng rồi thử lại.")
                     pendingScreen?.invoke(Activity.RESULT_CANCELED, null)
                     // Android luôn tự hỏi người dùng trước khi cho quay màn hình.
@@ -97,8 +97,11 @@ object Bridge {
                     }
                     @Suppress("DEPRECATION")
                     a.startActivityForResult(c.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), REQ_SCREEN)
-                } else {
-                    withCamera(c, r) { RecordService.start(c, kind, speed); null }
+                }
+                when (kind) {
+                    "screen" -> askScreen()
+                    "both" -> needCamera(c, { r.success(it) }) { askScreen() }
+                    else -> withCamera(c, r) { RecordService.start(c, kind, speed); null }
                 }
             }
             "recordStop" -> {
@@ -125,10 +128,14 @@ object Bridge {
 
     /** Chạy [go] khi có quyền camera; trả về null hoặc lời báo lỗi cho Dart. */
     private fun withCamera(c: Context, r: MethodChannel.Result, go: () -> String?) {
-        if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return r.success(go())
-        val a = activity ?: return r.success("Hãy mở ứng dụng để cấp quyền camera.")
+        needCamera(c, { r.success(it) }) { r.success(go()) }
+    }
+
+    private fun needCamera(c: Context, no: (String) -> Unit, yes: () -> Unit) {
+        if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return yes()
+        val a = activity ?: return no("Hãy mở ứng dụng để cấp quyền camera.")
         pendingCamera?.invoke(false)
-        pendingCamera = { ok -> r.success(if (ok) go() else "Bạn chưa cấp quyền camera.") }
+        pendingCamera = { ok -> if (ok) yes() else no("Bạn chưa cấp quyền camera.") }
         a.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
     }
 

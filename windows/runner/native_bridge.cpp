@@ -206,7 +206,7 @@ void OnRecordEvent(RecordEvent* e) {
 }
 
 // <Video của người dùng>\HocTap13Ngay\HocTap_<ngày giờ>_<loại>_x<tốc độ>.mp4
-std::wstring VideoPath(bool screen, int speed) {
+std::wstring VideoPath(RecordMode mode, int speed) {
   PWSTR p = nullptr;
   std::wstring d;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, KF_FLAG_CREATE, nullptr, &p))) d = p;
@@ -217,7 +217,7 @@ std::wstring VideoPath(bool screen, int speed) {
   SYSTEMTIME t;
   GetLocalTime(&t);
   wchar_t n[128];
-  swprintf_s(n, L"\\HocTap_%04d-%02d-%02d_%02d-%02d-%02d_%s_x%d.mp4", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, screen ? L"manhinh" : L"camera", speed);
+  swprintf_s(n, L"\\HocTap_%04d-%02d-%02d_%02d-%02d-%02d_%s_x%d.mp4", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, mode == RecordMode::kScreen ? L"manhinh" : mode == RecordMode::kBoth ? L"manhinh-camera" : L"camera", speed);
   return d + n;
 }
 
@@ -279,11 +279,12 @@ void NativeBridge::Handle(const flutter::MethodCall<EncodableValue>& call, std::
   } else if (m == "recordStart") {
     const auto* a = std::get_if<EncodableMap>(call.arguments());
     const auto* k = a ? Get(*a, "kind") : nullptr;
-    bool screen = k && std::holds_alternative<std::string>(*k) && std::get<std::string>(*k) == "screen";
+    std::string kind = k && std::holds_alternative<std::string>(*k) ? std::get<std::string>(*k) : "";
+    RecordMode mode = kind == "screen" ? RecordMode::kScreen : kind == "both" ? RecordMode::kBoth : RecordMode::kCamera;
     int speed = a ? (int)std::clamp<int64_t>(Int(Get(*a, "speed")), 1, 1000) : 1;
-    std::wstring path = VideoPath(screen, speed);
+    std::wstring path = VideoPath(mode, speed);
     if (path.empty()) return result->Success(EncodableValue("Không tạo được thư mục Video\\HocTap13Ngay."));
-    RecordStart(screen, speed, path, OnRecordEvent);
+    RecordStart(mode, speed, path, OnRecordEvent);
     result->Success();
   } else if (m == "recordStop") {
     RecordStop(false);

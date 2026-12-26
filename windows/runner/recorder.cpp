@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include "pip.h"
+
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -53,6 +55,12 @@ struct Source {
   int w = 0, h = 0;
   virtual ~Source() = default;
   virtual bool Grab(std::vector<uint8_t>& px) = 0;
+  // Hình để xem trước góc máy, mặc định là chính khung vừa quay.
+  virtual const std::vector<uint8_t>& View(const std::vector<uint8_t>& px, int& vw, int& vh) {
+    vw = w;
+    vh = h;
+    return px;
+  }
 };
 
 struct Screen : Source {
@@ -164,6 +172,28 @@ struct Camera : Source {
   }
 };
 
+struct Both : Source {
+  Screen screen;
+  Camera camera;
+  std::vector<uint8_t> face;
+  Both() {
+    w = screen.w;
+    h = screen.h;
+  }
+  bool Grab(std::vector<uint8_t>& px) override {
+    camera.Grab(face);  // chưa có hình mới thì giữ hình trước
+    if (!screen.Grab(px)) return false;
+    DrawPip(px, w, h, face, camera.w, camera.h);
+    return true;
+  }
+  const std::vector<uint8_t>& View(const std::vector<uint8_t>& px, int& vw, int& vh) override {
+    if (face.empty()) return Source::View(px, vw, vh);
+    vw = camera.w;
+    vh = camera.h;
+    return face;
+  }
+};
+
 class Writer {
  public:
   Writer(const std::wstring& path, int w, int h, int fps, int bitrate) : w_(w), h_(h), fps_(fps) {
@@ -233,7 +263,8 @@ bool DiskLow(const std::wstring& path) {
   return GetDiskFreeSpaceExW(path.substr(0, path.find_last_of(L'\\')).c_str(), &f, nullptr, nullptr) && f.QuadPart < (300ull << 20);
 }
 
-void Loop(bool screen, int speed, std::wstring path, RecordCallback cb) {
+void Loop(RecordMode mode, int speed, std::wstring path, RecordCallback cb) {
+  const bool screen = mode == RecordMode::kScreen;  // không dùng camera
   auto fail = [&](std::string s) {
     auto* e = new RecordEvent{RecordEvent::kError};
     e->text = std::move(s);
@@ -248,11 +279,13 @@ void Loop(bool screen, int speed, std::wstring path, RecordCallback cb) {
     mf = true;
     if (DiskLow(path)) throw Failure{"Ổ đĩa còn dưới 300 MB, không đủ để quay."};
     std::unique_ptr<Source> src;
-    if (screen) src = std::make_unique<Screen>(); else src = std::make_unique<Camera>();
+    if (screen) src = std::make_unique<Screen>();
+    else if (mode == RecordMode::kBoth) src = std::make_unique<Both>();
+    else src = std::make_unique<Camera>();
     // Bình thường: 15 hình/giây. Tua nhanh: video 30 hình/giây, chụp thưa đi đúng số lần.
     const int fps = speed > 1 ? 30 : 15;
     const auto gap = std::chrono::microseconds((int64_t)1000000 * speed / fps);
-    Writer out(path, src->w, src->h, fps, screen ? 6000000 : 5000000);
+    Writer out(path, src->w, src->h, fps, mode == RecordMode::kCamera ? 5000000 : 6000000);
     std::vector<uint8_t> px;
     std::string note;
     int64_t skipped = 0, last = -1;
@@ -272,7 +305,9 @@ void Loop(bool screen, int speed, std::wstring path, RecordCallback cb) {
           if (!wrote) cb(new RecordEvent{RecordEvent::kStarted});
           wrote = true;
           if (!screen && t - shown >= std::chrono::seconds(1)) {
-            cb(Preview(px, src->w, src->h));
+            int vw = 0, vh = 0;
+            const auto& v = src->View(px, vw, vh);
+            cb(Preview(v, vw, vh));
             shown = t;
           }
         }
@@ -311,10 +346,10 @@ void Loop(bool screen, int speed, std::wstring path, RecordCallback cb) {
 }
 }  // namespace
 
-void RecordStart(bool screen, int speed, const std::wstring& path, RecordCallback cb) {
+void RecordStart(RecordMode mode, int speed, const std::wstring& path, RecordCallback cb) {
   RecordStop(true);
   stopping = false;
-  worker = std::thread(Loop, screen, speed, path, cb);
+  worker = std::thread(Loop, mode, speed, path, cb);
 }
 
 void RecordStop(bool wait) {

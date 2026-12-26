@@ -13,6 +13,7 @@ const recordKinds = {
   'cam_back': (Icons.camera_rear, 'Camera sau'),
   'cam': (Icons.videocam, 'Camera'),
   'screen': (Icons.screen_share_outlined, 'Màn hình'),
+  'both': (Icons.picture_in_picture_alt, 'Màn hình + camera'),
 };
 const recordSpeeds = [1, 10, 30, 100];
 
@@ -88,7 +89,7 @@ class _RecordPageState extends State<RecordPage> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final kinds = Platform.isAndroid ? const ['cam_front', 'cam_back', 'screen'] : const ['cam', 'screen'];
+    final kinds = Platform.isAndroid ? const ['cam_front', 'cam_back', 'screen', 'both'] : const ['cam', 'screen', 'both'];
     final saved = app.local['recKind'], kind = kinds.contains(saved) ? saved as String : kinds.first;
     final speed = app.local['recSpeed'] as int? ?? 100;
     return Column(
@@ -127,12 +128,13 @@ class _RecordPageState extends State<RecordPage> {
                   ),
                 if (!app.native.hasCamera) const Note('Máy này không hỗ trợ quay video.', tone: Tone.warn),
                 if (v.busy && v.kind != 'screen') _Preview(app),
-                if (kind == 'screen')
+                if (kind == 'both') Text('Quay màn hình, ${Platform.isAndroid ? 'camera trước' : 'camera'} nằm ở ô nhỏ góc dưới bên phải của video.'),
+                if (kind == 'screen' || kind == 'both')
                   Note(
                     'Video màn hình thu lại mọi thứ đang hiện: tin nhắn, thông báo, mật khẩu. Hãy tắt những gì không muốn quay.${Platform.isAndroid ? '' : ' Chỉ quay màn hình chính.'}',
                     tone: Tone.warn,
-                  )
-                else if (app.camera.value.on)
+                  ),
+                if (kind != 'screen' && app.camera.value.on)
                   const Note('Khi quay camera, phần nhắc tập trung bằng camera tạm dừng và tự chạy lại sau đó.'),
                 Note(
                   'Chỉ quay khi bạn bấm nút, không thu tiếng. Video lưu trên máy này trong ${Platform.isAndroid ? 'Movies/HocTap13Ngay (xem được trong Thư viện ảnh)' : 'thư mục Video\\HocTap13Ngay'}, không gửi đi đâu và không đồng bộ. '

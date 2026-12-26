@@ -14,6 +14,7 @@ struct RecordEvent {
 // Gọi từ luồng nền; bên nhận giữ và xóa con trỏ.
 using RecordCallback = void (*)(RecordEvent*);
 
-void RecordStart(bool screen, int speed, const std::wstring& path, RecordCallback cb);
+enum class RecordMode { kCamera, kScreen, kBoth };  // kBoth: màn hình có ô camera ở góc
+void RecordStart(RecordMode mode, int speed, const std::wstring& path, RecordCallback cb);
 // wait = false: báo dừng rồi trả về ngay, kết quả tới bằng kDone.
 void RecordStop(bool wait);
